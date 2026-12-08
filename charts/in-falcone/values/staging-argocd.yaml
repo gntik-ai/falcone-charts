@@ -11,31 +11,31 @@
 # for the Argo-managed render. Do not hand-pin digests here.
 controlPlane:
   image:
-    tag: git-0c43772
+    tag: sha-eabbbb0
     digest: ""
     repository: ghcr.io/gntik-ai/in-falcone-control-plane
   functionExecutor:
     runtimeImage:
-      tag: git-0c43772
+      tag: sha-eabbbb0
       digest: ""
       repository: ghcr.io/gntik-ai/in-falcone-fn-runtime
 controlPlaneExecutor:
   image:
-    tag: git-0c43772
+    tag: sha-eabbbb0
     digest: ""
     repository: ghcr.io/gntik-ai/in-falcone-control-plane-executor
 webConsole:
   image:
-    tag: git-0c43772
+    tag: sha-eabbbb0
     digest: ""
     repository: ghcr.io/gntik-ai/in-falcone-web-console
 workflowWorker:
   image:
-    tag: git-0c43772
+    tag: sha-eabbbb0
     digest: ""
     repository: ghcr.io/gntik-ai/in-falcone-workflow-worker
 mcp:
   runtimeImage:
-    tag: git-0c43772
+    tag: sha-eabbbb0
     digest: ""
     repository: ghcr.io/gntik-ai/in-falcone-mcp-runtime
