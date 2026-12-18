@@ -16,7 +16,7 @@ controlPlane:
     repository: ghcr.io/gntik-ai/in-falcone-control-plane
   functionExecutor:
     runtimeImage:
-      tag: git-6936dd5
+      tag: git-62448d1
       digest: ""
       repository: ghcr.io/gntik-ai/in-falcone-fn-runtime
 controlPlaneExecutor:
@@ -31,11 +31,11 @@ webConsole:
     repository: ghcr.io/gntik-ai/in-falcone-web-console
 workflowWorker:
   image:
-    tag: git-6936dd5
+    tag: git-62448d1
     digest: ""
     repository: ghcr.io/gntik-ai/in-falcone-workflow-worker
 mcp:
   runtimeImage:
-    tag: git-6936dd5
+    tag: git-62448d1
     digest: ""
     repository: ghcr.io/gntik-ai/in-falcone-mcp-runtime
