@@ -1,4 +1,5 @@
 {{- define "component-wrapper.workload" -}}
+{{- $alphaFunctions := and (eq (.Values.wrapper.componentId | default "") "control-plane") (dig "enabled" false (.Values.global.alphaFunctions | default dict)) (dig "enabled" false (.Values.global.alphaBootstrap | default dict)) (not (has .Values.global.environment (list "prod" "production"))) -}}
 {{- $workloadKind := .Values.wrapper.workload.kind | default "Deployment" -}}
 {{- $isLlmExecutor := eq (.Values.wrapper.componentId | default "") "control-plane-executor" -}}
 {{- $alphaWorkflow := and $isLlmExecutor (dig "enabled" false (.Values.global.alphaBootstrap | default dict)) (not (has .Values.global.environment (list "prod" "production"))) -}}
@@ -148,7 +149,7 @@
   {{- end -}}
 {{- end -}}
 {{- $workloadAnnotations := dict -}}
-{{- if $alphaWorkflow -}}
+{{- if or $alphaWorkflow $alphaFunctions -}}
   {{- $_ := set $workloadAnnotations "argocd.argoproj.io/sync-wave" "3" -}}
 {{- end -}}
 {{- $build := default (dict) .Values.global.openshiftBuild -}}
@@ -399,6 +400,23 @@ spec:
           {{- end }}
           {{- if or $alphaWorkflow .Values.env (gt (len $tsEnv) 0) $isControlPlane $isFunctionSigner $knativeRuntimeConsumer $isFlowTokenConsumer $largeTasksEnabled $hasLlmProfiles }}
           env:
+            {{- if $alphaFunctions }}
+            - {name: FUNCTIONS_NATIVE_ALPHA, value: "true"}
+            - {name: FUNCTIONS_INSTALLATION_SCOPE, value: non-production}
+            - {name: ALPHA_PROOF_SCOPE, value: falcone-staging}
+            - {name: FUNCTIONS_NATIVE_ALPHA_IDS_FILE, value: /var/run/falcone/alpha-ids/ids.json}
+            - {name: FUNCTIONS_NATIVE_SIGNING_KEY_PATH, value: /var/run/falcone/alpha-component/private-key}
+            - {name: FUNCTIONS_NATIVE_SIGNING_KEY_ID, value: {{ .Values.global.alphaFunctions.signingKeyId | quote }}}
+            - {name: FUNCTIONS_NATIVE_SIGNING_BUILDER, value: {{ .Values.global.alphaFunctions.signingBuilder | quote }}}
+            - {name: FUNCTIONS_NATIVE_ARTIFACT_BUCKET, value: {{ .Values.global.alphaFunctions.artifactBucket | quote }}}
+            - {name: NATIVE_WORKER_URL, value: "http://{{ .Release.Name }}-alpha-functions.{{ .Release.Namespace }}.svc:8080"}
+            - {name: NATIVE_DISPATCHER_TOKEN_URL, value: "{{ include "in-falcone.alphaFunctions.issuer" . }}/protocol/openid-connect/token"}
+            - {name: NATIVE_DISPATCHER_CLIENT_ID, value: falcone-native-dispatcher}
+            - {name: NATIVE_DISPATCHER_SECRET_FILE, value: /var/run/falcone/alpha-dispatcher/value}
+            {{- range $setting, $role := dict "NATIVE_WORKER_AUDIENCE" "worker" "NATIVE_ADMISSION_AUDIENCE" "admission" "NATIVE_OCI_SHIM_AUDIENCE" "oci-shim" "NATIVE_IMAGE_INTAKE_AUDIENCE" "image-intake" "NATIVE_IMAGE_ASSEMBLER_AUDIENCE" "image-assembler" }}
+            - {name: {{ $setting }}, value: {{ index $.Values.global.alphaFunctions.audiences $role | quote }}}
+            {{- end }}
+            {{- end }}
             {{- if $alphaWorkflow }}
             {{- $identity := include "in-falcone.alphaWorkflow.identity" . | fromJson }}
             - {name: FLOWS_NATIVE_ALPHA, value: "true"}
@@ -549,6 +567,11 @@ spec:
           {{- end }}
           {{- if or $alphaWorkflow .Values.persistence.enabled (gt (len .Values.extraVolumeMounts) 0) $tsCa $knativeRuntimeConsumer $isFunctionSigner $llmTokenEnabled }}
           volumeMounts:
+            {{- if $alphaFunctions }}
+            - {name: alpha-function-ids, mountPath: /var/run/falcone/alpha-ids, readOnly: true}
+            - {name: alpha-component-signer, mountPath: /var/run/falcone/alpha-component, readOnly: true}
+            - {name: alpha-function-dispatcher, mountPath: /var/run/falcone/alpha-dispatcher, readOnly: true}
+            {{- end }}
             {{- if $alphaWorkflow }}
             - {name: alpha-workflow-facade, mountPath: /var/run/falcone/alpha-facade, readOnly: true}
             - {name: alpha-workflow-ca, mountPath: /var/run/falcone/alpha-ca, readOnly: true}
@@ -721,6 +744,19 @@ spec:
       {{- end }}
       {{- if or $alphaWorkflow $isControlPlane .Values.persistence.enabled (gt (len .Values.extraVolumes) 0) $tsCa $knativeRuntimeConsumer $isFunctionSigner $llmTokenEnabled }}
       volumes:
+        {{- if $alphaFunctions }}
+        - name: alpha-function-ids
+          configMap:
+            name: {{ .Values.global.alphaWorkflow.idsConfigMap | quote }}
+            optional: true
+        - name: alpha-component-signer
+          secret:
+            secretName: in-falcone-alpha-functions-component-signer
+            defaultMode: 0440
+            items: [{key: private-key, path: private-key}]
+        - name: alpha-function-dispatcher
+          secret: {secretName: in-falcone-alpha-functions-dispatcher, defaultMode: 0440}
+        {{- end }}
         {{- if $alphaWorkflow }}
         - name: alpha-workflow-facade
           secret:

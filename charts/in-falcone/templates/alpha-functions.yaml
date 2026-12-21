@@ -1,0 +1,282 @@
+{{- if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}
+{{- $f := .Values.global.alphaFunctions -}}
+{{- $manifestDigest := "sha256:2c15daac5cd38ebbaa9cacacfd1f86754bf2decf4a7a673d459902adcbc0356c" -}}
+{{- $artifactDigest := "sha256:5b1f5a4e00c1000d76ec9fa6bb2e40e1b80d0d170270b7bb23bee1275ab2b4e4" -}}
+{{- $name := printf "%s-alpha-functions" .Release.Name -}}
+{{- $relay := "falcone-alpha-functions-relay.internal" -}}
+{{- $control := printf "http://%s-control-plane:8080" .Release.Name -}}
+{{- $keycloak := tpl .Values.global.keycloakJwksBaseUrl . -}}
+{{- $issuer := include "in-falcone.alphaFunctions.issuer" . -}}
+{{- $settings := dict "namespace" .Release.Namespace "controlPlane" $control "keycloak" $keycloak "issuer" $issuer "fetchTokenUrl" (printf "%s/realms/in-falcone-platform/protocol/openid-connect/token" $keycloak) "jwksEndpoint" (printf "https://%s:8443/realms/in-falcone-platform/protocol/openid-connect/certs" $relay) "audiences" $f.audiences "signingKeyId" $f.signingKeyId "signingBuilder" $f.signingBuilder -}}
+{{- if ne .Values.bootstrap.oneShot.keycloak.realm.realm "in-falcone-platform" -}}{{- fail "alphaFunctions requires the in-falcone-platform realm" -}}{{- end -}}
+{{- $bucket := required "alphaFunctions artifactBucket required" ($f.artifactBucket | trim) -}}
+{{- $distinct := list -}}
+{{- range $role := list "worker" "compiler" "falcone-internal" "oci-shim" "image-intake" "image-assembler" "admission" -}}
+{{- $audience := required (printf "alphaFunctions.audiences.%s required" $role) (index $f.audiences $role) -}}
+{{- if has $audience $distinct -}}{{- fail "alphaFunctions audiences must be pairwise distinct" -}}{{- end -}}
+{{- $distinct = append $distinct $audience -}}
+{{- end -}}
+{{- if not (hasPrefix "https://" $issuer) -}}{{- fail "alphaFunctions dispatcher issuer requires HTTPS" -}}{{- end -}}
+{{- if not (regexMatch "^[A-Za-z0-9_-]{1,128}$" $f.signingKeyId) -}}{{- fail "alphaFunctions signingKeyId is invalid" -}}{{- end -}}
+{{- $builder := required "alphaFunctions signingBuilder required" ($f.signingBuilder | trim) -}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: in-falcone-alpha-functions-settings
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+data:
+  settings.json: {{ $settings | toJson | quote }}
+  ALPHA_PROOF_COMPONENT_OCI_DIGEST: {{ $manifestDigest | quote }}
+  artifactDigest: {{ $artifactDigest | quote }}
+  component.json: {{ dict "image" (printf "ghcr.io/gntik-ai/in-falcone-fn-runtime@%s" $manifestDigest) "artifactDigest" $artifactDigest | toJson | quote }}
+  configure.mjs: |
+{{ .Files.Get "files/alpha-functions/configure.mjs" | indent 4 }}
+  token.mjs: |
+{{ .Files.Get "files/alpha-functions/token.mjs" | indent 4 }}
+  relay.mjs: |
+{{ .Files.Get "files/alpha-functions/relay.mjs" | indent 4 }}
+  publish-ca.mjs: |
+{{ .Files.Get "files/alpha-functions/publish-ca.mjs" | indent 4 }}
+  fetch.py: |
+{{ .Files.Get "files/alpha-functions/fetch.py" | indent 4 }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: in-falcone-alpha-functions-relay-tls
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  secretName: in-falcone-alpha-functions-relay-tls
+  dnsNames: [{{ $relay | quote }}]
+  issuerRef: {name: in-falcone-alpha-workflow-selfsigned, kind: Issuer}
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: in-falcone-alpha-functions-ca-publisher
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: in-falcone-alpha-functions-ca-publisher
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [in-falcone-alpha-functions-identity-ca]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: in-falcone-alpha-functions-ca-publisher
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: in-falcone-alpha-functions-ca-publisher}
+subjects:
+  - {kind: ServiceAccount, name: in-falcone-alpha-functions-ca-publisher, namespace: {{ .Release.Namespace }}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: in-falcone-alpha-functions-ca-publisher
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: in-falcone-alpha-functions-ca-publisher
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: publish-ca
+          image: {{ include "in-falcone.alphaWorkflow.engineImage" . }}
+          command: [node, /settings/publish-ca.mjs]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: tls, mountPath: /tls, readOnly: true}
+      volumes:
+        - {name: settings, configMap: {name: in-falcone-alpha-functions-settings}}
+        - name: tls
+          secret:
+            secretName: in-falcone-alpha-functions-relay-tls
+            defaultMode: 0444
+            items: [{key: tls.crt, path: tls.crt}]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  selector: {falcone.dev/native-alpha: python}
+  ports: [{name: execute, port: 8080, targetPort: execute}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: "6"}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {falcone.dev/native-alpha: python}
+  template:
+    metadata:
+      labels: {falcone.dev/native-alpha: python}
+      annotations:
+        checksum/settings: {{ printf "%s%s" (toJson $settings) (.Files.Glob "files/alpha-functions/*").AsConfig | sha256sum }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 35
+      hostAliases:
+        - ip: 127.0.0.1
+          hostnames: [{{ $relay | quote }}]
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      initContainers:
+        - name: tls-relay
+          restartPolicy: Always
+          image: {{ include "in-falcone.alphaWorkflow.engineImage" . }}
+          command: [node, /settings/relay.mjs]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
+          startupProbe:
+            exec: {command: [node, -e, "const n=require('node:net'); const s=n.connect(8443,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));"]}
+            periodSeconds: 2
+            failureThreshold: 60
+          resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: tls, mountPath: /tls, readOnly: true}
+        - name: configure
+          image: {{ include "in-falcone.alphaWorkflow.engineImage" . }}
+          command: [node, /settings/configure.mjs]
+          resources: {requests: {cpu: 100m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: ids, mountPath: /ids, readOnly: true}
+            - {name: component-public, mountPath: /public, readOnly: true}
+            - {name: config, mountPath: /config}
+            - {name: components, mountPath: /components}
+            - {name: roots, mountPath: /roots}
+        - name: fetch-token
+          image: {{ include "in-falcone.alphaWorkflow.engineImage" . }}
+          command: [node, /settings/token.mjs]
+          resources: {requests: {cpu: 100m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: ids, mountPath: /ids, readOnly: true}
+            - {name: fetch-secret, mountPath: /fetch-secret, readOnly: true}
+            - {name: fetch-credential, mountPath: /credential}
+        - name: component-fetcher
+          image: {{ include "in-falcone.alphaFunctions.pythonImage" . }}
+          command: [python3, -B, /settings/fetch.py]
+          env:
+            - {name: FALCONE_FETCH_ENDPOINT, value: "https://{{ $relay }}:8443"}
+            - {name: FALCONE_FETCH_CA, value: "1"}
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
+          resources: {requests: {cpu: 100m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: identity-ca, mountPath: /etc/falcone/fetch-ca, readOnly: true}
+            - {name: fetch-credential, mountPath: /etc/falcone/fetch-credential, readOnly: true}
+            - {name: components, mountPath: /etc/falcone/components, readOnly: true}
+            - {name: artifacts, mountPath: /var/lib/falcone/artifacts}
+      containers:
+        - name: worker
+          image: {{ include "in-falcone.alphaFunctions.workerImage" . }}
+          imagePullPolicy: IfNotPresent
+          args: [serve, /etc/falcone/worker/worker.toml]
+          ports: [{name: execute, containerPort: 8080}, {name: probes, containerPort: 8081}]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
+          resources: {requests: {cpu: "1", memory: 1Gi}, limits: {cpu: "2", memory: 1Gi}}
+          startupProbe:
+            httpGet: {path: /startupz, port: probes}
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /readyz, port: probes}
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /livez, port: probes}
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - {name: config, mountPath: /etc/falcone/worker, readOnly: true}
+            - {name: identity-ca, mountPath: /etc/falcone/identity-ca, readOnly: true}
+            - {name: roots, mountPath: /etc/falcone/artifact-trust-roots, readOnly: true}
+            - {name: cache, mountPath: /var/cache/falcone-worker}
+            - {name: artifacts, mountPath: /var/lib/falcone/artifacts, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: settings, configMap: {name: in-falcone-alpha-functions-settings}}
+        - {name: ids, configMap: {name: {{ .Values.global.alphaWorkflow.idsConfigMap | quote }}, optional: true}}
+        - {name: identity-ca, configMap: {name: in-falcone-alpha-functions-identity-ca}}
+        - {name: tls, secret: {secretName: in-falcone-alpha-functions-relay-tls, defaultMode: 0440}}
+        - {name: component-public, secret: {secretName: in-falcone-alpha-functions-component-signer-public, defaultMode: 0444}}
+        - {name: fetch-secret, secret: {secretName: in-falcone-alpha-functions-fetch, defaultMode: 0440}}
+        - {name: fetch-credential, emptyDir: {medium: Memory, sizeLimit: 1Mi}}
+        - {name: config, emptyDir: {sizeLimit: 1Mi}}
+        - {name: components, emptyDir: {sizeLimit: 1Mi}}
+        - {name: roots, emptyDir: {sizeLimit: 1Mi}}
+        - {name: cache, emptyDir: {sizeLimit: 1Gi}}
+        - {name: artifacts, emptyDir: {sizeLimit: 64Mi}}
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  podSelector:
+    matchLabels: {falcone.dev/native-alpha: python}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ .Release.Namespace }}}
+          podSelector:
+            matchLabels:
+              {{- include "in-falcone.componentSelectorLabels" (dict "root" . "component" "controlPlane") | nindent 14 }}
+      ports: [{protocol: TCP, port: 8080}]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "in-falcone.componentSelectorLabels" (dict "root" . "component" "keycloak") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "in-falcone.componentSelectorLabels" (dict "root" . "component" "controlPlane") | nindent 14 }}
+      ports: [{protocol: TCP, port: 8080}]
+{{- end }}

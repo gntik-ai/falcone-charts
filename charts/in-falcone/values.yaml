@@ -1,4 +1,18 @@
 global:
+  # Temporary Python native alpha, enabled only by falcone-staging values.
+  alphaFunctions:
+    enabled: false
+    signingKeyId: falcone-staging-alpha-component-1
+    signingBuilder: falcone-staging-control-plane
+    artifactBucket: falcone-platform-system
+    audiences:
+      worker: urn:falcone-staging:native:worker
+      compiler: urn:falcone-staging:native:compiler
+      falcone-internal: urn:falcone-staging:native:falcone-internal
+      oci-shim: urn:falcone-staging:native:oci-shim
+      image-intake: urn:falcone-staging:native:image-intake
+      image-assembler: urn:falcone-staging:native:image-assembler
+      admission: urn:falcone-staging:native:admission
   alphaWorkflow:
     idsConfigMap: in-falcone-alpha-proof-ids
   # Non-production alpha credentials and workflow identities; never enable in production.

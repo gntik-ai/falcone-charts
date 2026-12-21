@@ -549,15 +549,19 @@ for (const alphaEnabled of [alphaBootstrapEnabled, !alphaBootstrapEnabled]) {
       ? ['dispatcher', 'facade', 'facade-public', 'invoke-route', 'pg-migration', 'pg-runtime', 'worker', 'worker-public']
         .map((name) => `ExternalSecret/in-falcone-staging/alpha-workflow-${name}`)
       : []
+    const nativeNames = alphaEnabled && readYaml(stagingValues).global?.alphaFunctions?.enabled
+      ? ['fetch', 'component-signer', 'component-signer-public', 'dispatcher']
+        .map((name) => `ExternalSecret/in-falcone-staging/alpha-functions-${name}`)
+      : []
     const expected = fixture.falconeIntegrationResources
       .map((object) => `${object.kind}/${object.namespace ?? 'in-falcone-staging'}/${object.name}`)
       // Preserve the historical inventory; #972, #975 and #976 add these integrations.
       .concat('ExternalSecret/in-falcone-staging/platform-function-invocation',
         'ExternalSecret/in-falcone-staging/iam-invitation-email-hmac',
-        'ExternalSecret/in-falcone-staging/flows-execution-token', ...alphaNames)
+        'ExternalSecret/in-falcone-staging/flows-execution-token', ...alphaNames, ...nativeNames)
       .sort()
     assert.deepEqual(integrations, expected)
-    assert.equal(objects.filter((object) => object.kind === 'ExternalSecret').length, 17 + alphaNames.length)
+    assert.equal(objects.filter((object) => object.kind === 'ExternalSecret').length, 17 + alphaNames.length + nativeNames.length)
     assertInvitationHmacExternalSecret(objects, 'in-falcone-staging', false)
     const signer = named(objects, 'ExternalSecret', 'platform-function-invocation', 'in-falcone-staging')
     assert.deepEqual(signer.spec.secretStoreRef,

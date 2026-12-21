@@ -705,6 +705,34 @@ data:
       unset payload response
     }
 {{- end }}
+{{- if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}
+    ensure_native_dispatcher() {
+      local token="$1" payload response uuid status endpoint method=POST mappers mapper_id
+      # Like the workflow bootstrap, receive a Secret reference; keep its value out of argv and files.
+      require_env ALPHA_NATIVE_DISPATCHER_SECRET
+      payload="$(jq '. + {secret:env.ALPHA_NATIVE_DISPATCHER_SECRET}' "$PAYLOAD_DIR/native-dispatcher.json")" || return 1
+      response="$(curl -fsS -H "Authorization: Bearer $token" "$KEYCLOAK_BASE_URL/admin/realms/$KEYCLOAK_REALM_ID/clients?clientId=falcone-native-dispatcher" 2>/dev/null)" || return 1
+      uuid="$(printf '%s' "$response" | jq -er 'if type == "array" and length <= 1 then . else error("shape") end | if length == 0 then "" else .[0] | select(.clientId == "falcone-native-dispatcher") | .id | strings | select(test("^[A-Za-z0-9_-]+$")) end' 2>/dev/null)" || return 1
+      endpoint="$KEYCLOAK_BASE_URL/admin/realms/$KEYCLOAK_REALM_ID/clients"
+      if [ -n "$uuid" ]; then method=PUT; endpoint="$endpoint/$uuid"; fi
+      status="$(printf '%s' "$payload" | curl -sS -o /dev/null -w '%{http_code}' -X "$method" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @- "$endpoint" 2>/dev/null)" || return 1
+      case "$status" in 201|204) ;; *) echo '[bootstrap] native identity reconciliation failed' >&2; return 1 ;; esac
+      if [ "$method" = PUT ]; then
+        # Keycloak ignores protocolMappers on client PUT. Reconcile the mapper separately.
+        mappers="$(curl -fsS -H "Authorization: Bearer $token" "$endpoint/protocol-mappers/models" 2>/dev/null)" || return 1
+        mapper_id="$(printf '%s' "$mappers" | jq -er '[.[] | select(.name == "native-worker-audience")] | if length == 0 then "" elif length == 1 then .[0].id | strings | select(test("^[A-Za-z0-9_-]+$")) else error("duplicate") end' 2>/dev/null)" || return 1
+        payload="$(jq -c '.protocolMappers[0]' "$PAYLOAD_DIR/native-dispatcher.json")"
+        method=POST; endpoint="$endpoint/protocol-mappers/models"
+        if [ -n "$mapper_id" ]; then
+          method=PUT; endpoint="$endpoint/$mapper_id"
+          payload="$(printf '%s' "$payload" | jq --arg id "$mapper_id" '. + {id:$id}')"
+        fi
+        status="$(printf '%s' "$payload" | curl -sS -o /dev/null -w '%{http_code}' -X "$method" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @- "$endpoint" 2>/dev/null)" || return 1
+        case "$status" in 201|204) ;; *) echo '[bootstrap] native audience reconciliation failed' >&2; return 1 ;; esac
+      fi
+      unset payload response
+    }
+{{- end }}
 
     run_upgrade_reconciliation() {
       local token
@@ -713,6 +741,9 @@ data:
       ensure_console_audience "$token"
 {{- if eq (include "openbao.alpha.enabled" .) "true" }}
       ensure_alpha_identities "$token"
+{{- if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}
+      ensure_native_dispatcher "$token"
+{{- end }}
 {{- end }}
       unset token
 {{- if eq (toString (dig "config" "inline" "APISIX_STAND_ALONE" "false" .Values.apisix)) "true" }}

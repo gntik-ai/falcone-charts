@@ -86,9 +86,9 @@ test('sync reserves wave 5 for the external proof seed after control-plane and e
   for (const role of ['engine', 'worker']) {
     assert.ok(wave(deployment(role)) > seedWave);
   }
-  // The only alpha Job is migration; #121 owns proof seed delivery.
+  // Native CA publication and workflow migration precede the #121 proof seed.
   assert.deepEqual(objects.filter(o => o.kind === 'Job'
-    && /alpha|proof/i.test(o.metadata.name)).map(o => o.metadata.name), [migration.metadata.name]);
+    && /alpha|proof/i.test(o.metadata.name)).map(o => o.metadata.name).sort(), [migration.metadata.name, 'in-falcone-alpha-functions-ca-publisher'].sort());
 });
 
 test('private keys, database passwords and invoke-route mounts have separate consumers', () => {

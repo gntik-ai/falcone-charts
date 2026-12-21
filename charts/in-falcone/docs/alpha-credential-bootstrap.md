@@ -8,12 +8,13 @@ production values or workload mounts are changed.
 ## Credential contract
 
 OpenBao uses the `secret` KV v2 mount. Remote keys below omit that mount, as ESO
-expects. Each credential row has one ExternalSecret; workflow public-only projections are described below. The existing function signer
-and platform administrator are reused, without generating a second identity.
+expects. Each credential row has one ExternalSecret; workflow public-only projections are described below. The original workflow bootstrap leaves the existing invocation signer and
+platform administrator unchanged. Native components use the separate signer
+described in the #120 extension below.
 
 | Purpose | OpenBao remote key | ExternalSecret | Kubernetes Secret | Keys |
 | --- | --- | --- | --- | --- |
-| Functions Ed25519 signer and public trust root (existing) | `control-plane/function-invocation` | `platform-function-invocation` | `in-falcone-function-invocation` | `private-key` (PKCS#8 PEM), `key-id`, `jwks` (public JWKS) |
+| Function invocation Ed25519 signer (existing; not the native component signer) | `control-plane/function-invocation` | `platform-function-invocation` | `in-falcone-function-invocation` | `private-key` (PKCS#8 PEM), `key-id`, `jwks` (public JWKS) |
 | Workflow facade Ed25519 pair | `alpha/workflow/facade` | `alpha-workflow-facade` | `in-falcone-alpha-workflow-facade` | `private-key` (PKCS#8 PEM), `public-key` (SPKI PEM) |
 | Workflow worker Ed25519 pair | `alpha/workflow/worker` | `alpha-workflow-worker` | `in-falcone-alpha-workflow-worker` | `private-key` (PKCS#8 PEM), `public-key` (SPKI PEM) |
 | Invoke-route credential | `alpha/workflow/invoke-route` | `alpha-workflow-invoke-route` | `in-falcone-alpha-workflow-invoke-route` | `value` |
@@ -96,3 +97,14 @@ use non-secret OpenSSL stand-ins to check generation, skip, storage, cleanup and
 failure signaling on two runs, including scalar byte lengths. The actual worker
 OpenSSL commands are also checked through pipes for a matching Ed25519 PEM pair;
 these keys stay in process memory. No test credentials or keys are written to files.
+
+## Native functions extension (#120)
+
+When `global.alphaFunctions.enabled` is also true, three additional create-only
+records and their exact ESO policy paths are included: `alpha/functions/fetch`
+and `alpha/functions/dispatcher` (scalar values), and
+`alpha/functions/component-signer` (Ed25519 PKCS#8/SPKI pair). A public-only
+ExternalSecret projects only the latter's `public-key`. The original invocation
+signer is not reused. See [alpha-functions.md](alpha-functions.md) for custody,
+realm reconciliation and sync ordering. These additions are absent with the flag
+off or in production; existing workflow records are unchanged.

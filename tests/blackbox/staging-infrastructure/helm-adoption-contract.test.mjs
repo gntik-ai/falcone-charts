@@ -36,6 +36,9 @@ const stagingValues = resolve(umbrellaChart, 'values/staging.yaml')
 const alphaExternalSecretNames = readYaml(stagingValues).global?.alphaBootstrap?.enabled
   ? ['dispatcher', 'facade', 'facade-public', 'invoke-route', 'pg-migration', 'pg-runtime', 'worker', 'worker-public']
     .map((name) => `alpha-workflow-${name}`)
+    .concat(readYaml(stagingValues).global?.alphaFunctions?.enabled
+      ? ['fetch', 'component-signer', 'component-signer-public', 'dispatcher'].map((name) => `alpha-functions-${name}`)
+      : [])
   : []
 const externalSecretsFixture = resolve(fixtureRoot, 'external-secrets-ready.json')
 const revision20Manifest = resolve(fixtureRoot, 'revision-20-ownership-manifest.json')

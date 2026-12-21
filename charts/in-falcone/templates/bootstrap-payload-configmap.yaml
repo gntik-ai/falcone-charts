@@ -90,6 +90,20 @@ data:
       "directAccessGrantsEnabled": false
     }
 {{- end }}
+{{- if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}
+  native-dispatcher.json: |
+    {
+      "clientId": "falcone-native-dispatcher", "protocol": "openid-connect", "enabled": true,
+      "publicClient": false, "clientAuthenticatorType": "client-secret", "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false,
+      "attributes": {"access.token.lifespan": "300"},
+      "protocolMappers": [{
+        "name": "native-worker-audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+        "config": {"included.custom.audience": {{ .Values.global.alphaFunctions.audiences.worker | quote }},
+          "access.token.claim": "true", "id.token.claim": "false"}
+      }]
+    }
+{{- end }}
   governance-plans.json: |
 {{ toPrettyJson .Values.bootstrap.oneShot.governanceCatalog.plans | nindent 4 }}
   governance-quota-policies.json: |
