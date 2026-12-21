@@ -303,6 +303,16 @@
         "webhookDatabase"
       ],
       "properties": {
+        "alphaProof": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "argoApplication": { "type": "string" },
+            "baoPath": { "type": "string", "pattern": "^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$" },
+            "componentOciDigest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" }
+          }
+        },
         "alphaFunctions": {
           "type": "object",
           "additionalProperties": false,

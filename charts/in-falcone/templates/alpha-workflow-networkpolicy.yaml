@@ -16,6 +16,10 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "in-falcone.componentSelectorLabels" (dict "root" $ "component" "controlPlaneExecutor") | nindent 14 }}
+        {{- if eq (include "in-falcone.alphaProof.enabled" $) "true" }}
+        - podSelector:
+            matchLabels: {falcone.dev/alpha-proof: flows}
+        {{- end }}
       ports: [{protocol: TCP, port: 8443}]
     - from:
         - podSelector:

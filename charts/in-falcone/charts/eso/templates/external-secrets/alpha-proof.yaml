@@ -1,0 +1,70 @@
+{{- if eq (include "in-falcone.alphaProof.enabled" .) "true" }}
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: alpha-proof-platform
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  refreshInterval: {{ .Values.eso.refreshInterval | default "1h" | quote }}
+  secretStoreRef: {name: openbao-backend, kind: ClusterSecretStore}
+  target:
+    name: in-falcone-alpha-proof-platform
+    creationPolicy: Orphan
+    deletionPolicy: Retain
+    template:
+      engineVersion: v2
+      data:
+        credential.json: '{{ `{{ dict "username" .username "password" .password | toJson }}` }}'
+  data:
+    - {secretKey: username, remoteRef: {key: iam/superadmin, property: username}}
+    - {secretKey: password, remoteRef: {key: iam/superadmin, property: password}}
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: alpha-proof-database
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  refreshInterval: {{ .Values.eso.refreshInterval | default "1h" | quote }}
+  secretStoreRef: {name: openbao-backend, kind: ClusterSecretStore}
+  target:
+    name: in-falcone-alpha-proof-database
+    creationPolicy: Orphan
+    deletionPolicy: Retain
+    template:
+      engineVersion: v2
+      data:
+        url: {{ printf "postgresql://{{ .username | urlquery | replace \"+\" \"%20\" }}:{{ .password | urlquery | replace \"+\" \"%20\" }}@%s-postgresql:5432/in_falcone" .Release.Name | quote }}
+  data:
+    - {secretKey: username, remoteRef: {key: platform/postgresql, property: username}}
+    - {secretKey: password, remoteRef: {key: platform/postgresql, property: app-password}}
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: alpha-proof-credentials
+  # These records do not exist until the seed succeeds. Keeping this resource
+  # after wave 5 avoids making Argo wait for it before it can run the seed.
+  annotations: {argocd.argoproj.io/sync-wave: "6"}
+spec:
+  refreshInterval: {{ .Values.eso.refreshInterval | default "1h" | quote }}
+  secretStoreRef: {name: openbao-backend, kind: ClusterSecretStore}
+  target:
+    name: in-falcone-alpha-proof-credentials
+    creationPolicy: Orphan
+    deletionPolicy: Retain
+    template:
+      engineVersion: v2
+      data:
+        credentials.json: '{{ `{{ dict "functions" (dict "clientId" .functionsClientId "clientSecret" .functionsClientSecret "tokenEndpoint" .functionsTokenEndpoint) "functions-test" (dict "clientId" .functionsTestClientId "clientSecret" .functionsTestClientSecret "tokenEndpoint" .functionsTestTokenEndpoint) "dry-run" (dict "clientId" .dryRunClientId "clientSecret" .dryRunClientSecret "tokenEndpoint" .dryRunTokenEndpoint) "flows" (dict "clientId" .flowsClientId "clientSecret" .flowsClientSecret "tokenEndpoint" .flowsTokenEndpoint) "flows-test" (dict "clientId" .flowsTestClientId "clientSecret" .flowsTestClientSecret "tokenEndpoint" .flowsTestTokenEndpoint) | toJson }}` }}'
+  data:
+    {{- range $prefix, $record := dict "functions" "functions/operator" "functionsTest" "functions/test" "dryRun" "dry-run/operator" "flows" "flows/operator" "flowsTest" "flows/test" }}
+    {{- range $property := list "clientId" "clientSecret" "tokenEndpoint" }}
+    - secretKey: {{ printf "%s%s" $prefix (title $property) }}
+      remoteRef:
+        key: {{ printf "%s/%s" $.Values.global.alphaProof.baoPath $record | quote }}
+        property: {{ $property }}
+    {{- end }}
+    {{- end }}
+{{- end }}

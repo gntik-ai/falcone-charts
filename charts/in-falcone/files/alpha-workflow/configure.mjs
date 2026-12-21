@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createPublicKey } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 export function proofScope(ids) {
-  const { tenantId, workspaceId } = ids;
+  const { tenantId, flowsWorkspaceId: workspaceId } = ids;
   if (![tenantId, workspaceId].every(v => typeof v === 'string' && v.trim())) throw new Error('IDS_NOT_READY');
   return { tenantId, workspaceId };
 }

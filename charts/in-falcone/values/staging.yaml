@@ -1,4 +1,7 @@
 global:
+  alphaProof:
+    enabled: true
+    argoApplication: falcone-staging
   alphaFunctions:
     enabled: true
   alphaBootstrap:

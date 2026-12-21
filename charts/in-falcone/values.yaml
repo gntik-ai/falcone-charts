@@ -1,4 +1,10 @@
 global:
+  # In-cluster staging seed and proof journeys; never enable in production.
+  alphaProof:
+    enabled: false
+    argoApplication: ""
+    baoPath: alpha/proofs
+    componentOciDigest: sha256:2c15daac5cd38ebbaa9cacacfd1f86754bf2decf4a7a673d459902adcbc0356c
   # Temporary Python native alpha, enabled only by falcone-staging values.
   alphaFunctions:
     enabled: false

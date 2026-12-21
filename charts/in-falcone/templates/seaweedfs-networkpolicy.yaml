@@ -52,6 +52,12 @@ spec:
       ports:
         - protocol: TCP
           port: {{ .Values.seaweedfs.s3.port }}
+    {{- if eq (include "in-falcone.alphaProof.enabled" .) "true" }}
+    - from:
+        - podSelector:
+            matchLabels: {falcone.dev/alpha-proof: python-functions}
+      ports: [{protocol: TCP, port: {{ .Values.seaweedfs.s3.port }}}]
+    {{- end }}
     # Intra-SeaweedFS control/data plane: master, volume, filer ports — only from
     # other SeaweedFS pods, PLUS the upstream subchart's post-install bucket-provisioning
     # hook. That hook ({release}-bucket-hook) runs `weed shell` against the master/filer
