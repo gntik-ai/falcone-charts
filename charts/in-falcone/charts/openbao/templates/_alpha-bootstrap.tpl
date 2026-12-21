@@ -1,5 +1,5 @@
 {{- define "openbao.alpha.enabled" -}}
-{{- if and (dig "alphaBootstrap" "enabled" false .Values.global) (not (has .Values.global.environment (list "prod" "production"))) -}}true{{- end -}}
+{{- if and (dig "enabled" false (.Values.global.alphaBootstrap | default dict)) (not (has .Values.global.environment (list "prod" "production"))) -}}true{{- end -}}
 {{- end -}}
 
 {{- define "openbao.alpha.seed" -}}
@@ -7,6 +7,11 @@
 # Alpha bootstrap: create-only KV v2 records, including under concurrent syncs.
 alpha_dir=/function-invocation/alpha
 mkdir -p "$alpha_dir"
+# emptyDir survives container restarts; never consume a previous handshake.
+[ ! -f "$alpha_dir/failed" ] || { echo "secret/alpha/workflow/worker generation failed" >&2; exit 1; }
+for record in worker invoke-route pg-migration pg-runtime dispatcher; do
+  rm -f "$alpha_dir/$record.generate" "$alpha_dir/$record.ready" "$alpha_dir/$record.stored"
+done
 alpha_complete() {
   for property in $alpha_properties; do
     bao kv get -field="$property" "$alpha_path" >/dev/null 2>&1 || return 1

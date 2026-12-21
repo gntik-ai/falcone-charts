@@ -3,13 +3,13 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomBytes, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import test from 'node:test';
-import { render, run, repoRoot, umbrellaChart, assertSuccess } from './blackbox/fixtures/blackbox.mjs';
+import { render, run, repoRoot, umbrellaChart, assertSuccess } from '../fixtures/blackbox.mjs';
 
 const source = readFileSync(resolve(umbrellaChart, 'charts/openbao/templates/_alpha-bootstrap.tpl'), 'utf8');
 const seed = source.split('# Alpha bootstrap:')[1].split('{{- end }}')[0];
 const records = ['worker', 'invoke-route', 'pg-migration', 'pg-runtime', 'dispatcher'];
 
-for (const mode of ['missing', 'existing', 'race', 'denied', 'incomplete']) {
+for (const mode of ['missing', 'existing', 'race', 'denied', 'incomplete', 'stale', 'failed']) {
   test(`alpha bootstrap preserves custody: ${mode}`, () => {
     const directory = mkdtempSync(resolve(repoRoot, '.alpha-bootstrap-test-'));
     try {
@@ -41,7 +41,16 @@ bao() {
   stored[$record]="$CANARY"
   [ "$MODE" != race ] || return 1
 }
+if [ "$MODE" = stale ]; then
+  for record in worker invoke-route pg-migration pg-runtime dispatcher; do
+    command touch "$ALPHA_TEST_DIR/$record.generate" "$ALPHA_TEST_DIR/$record.ready" "$ALPHA_TEST_DIR/$record.stored"
+  done
+fi
+if [ "$MODE" = failed ]; then command touch "$ALPHA_TEST_DIR/failed"; fi
 touch() {
+  case "$1" in *.generate)
+    [ ! -f "\${1%.generate}.ready" ] && [ ! -f "\${1%.generate}.stored" ] || return 1 ;;
+  esac
   command touch "$1"
   case "$1" in *.generate) command touch "\${1%.generate}.ready" ;; esac
 }
@@ -57,14 +66,14 @@ done
 `;
       const canary = randomBytes(32).toString('hex');
       const result = run('bash', ['-ec', stub + rewritten + rewritten + check], {
-        env: { ...process.env, MODE: mode, CANARY: canary },
+        env: { ...process.env, MODE: mode, CANARY: canary, ALPHA_TEST_DIR: directory },
       });
-      if (mode === 'denied' || mode === 'incomplete') assert.notEqual(result.status, 0);
+      if (mode === 'denied' || mode === 'incomplete' || mode === 'failed') assert.notEqual(result.status, 0);
       else assertSuccess(result, 'two create-only alpha bootstrap runs');
       assert.equal((result.stdout + result.stderr).includes(canary), false);
       assert.doesNotMatch(result.stdout + result.stderr, /BEGIN .*KEY|overwrite/);
       const lines = (result.stdout + result.stderr).trim().split('\n');
-      assert.ok(lines.every(line => /^secret\/alpha\/workflow\/(worker|invoke-route|pg-migration|pg-runtime|dispatcher)( (incomplete|provisioning failed))?$/.test(line)));
+      assert.ok(lines.every(line => /^secret\/alpha\/workflow\/(worker|invoke-route|pg-migration|pg-runtime|dispatcher)( (incomplete|provisioning failed|generation failed))?$/.test(line)));
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });
 }
@@ -227,7 +236,7 @@ test('alpha staging render, production exclusion, secret references and script s
   assert.equal(JSON.parse(payload['alpha-facade.json']).bearerOnly, true);
   assert.equal(Object.hasOwn(JSON.parse(payload['alpha-dispatcher.json']), 'secret'), false);
   assert.doesNotMatch(staging.text, /-----BEGIN (PRIVATE|PUBLIC) KEY-----\n[A-Za-z0-9+/]{20}/);
-  for (const args of [[], [...stagingArgs, '--set', 'global.alphaBootstrap.enabled=false'], [...stagingArgs, '--set', 'global.environment=prod'], ['-f', resolve(umbrellaChart, 'values/prod.yaml')]]) {
+  for (const args of [[], ['--set', 'global.alphaBootstrap=null'], [...stagingArgs, '--set', 'global.alphaBootstrap=null'], [...stagingArgs, '--set', 'global.alphaBootstrap.enabled=false'], [...stagingArgs, '--set', 'global.environment=prod'], ['-f', resolve(umbrellaChart, 'values/prod.yaml')]]) {
     const rendered = render(umbrellaChart, args);
     assert.doesNotMatch(rendered.text, /alpha-workflow-|alpha-key-generator|alpha-dispatcher.json|falcone-workflow-facade|secret\/alpha\/workflow/);
   }
@@ -288,7 +297,10 @@ curl() {
     const result = run('bash', ['-ec', stub + fn + '\nensure_alpha_identities token'], {
       env: { ...process.env, MODE: mode, ALPHA_DISPATCHER_SECRET: canary },
     });
-    if (mode === 'denied' || mode === 'duplicate') assert.notEqual(result.status, 0);
+    if (mode === 'denied' || mode === 'duplicate') {
+      assert.notEqual(result.status, 0);
+      assert.equal(result.stderr.trim(), '[bootstrap] alpha identity reconciliation failed');
+    }
     else assertSuccess(result, 'alpha identity reconciliation');
     assert.equal((result.stdout + result.stderr).includes(canary), false);
     assert.equal(result.stdout, '');

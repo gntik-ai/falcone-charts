@@ -112,7 +112,7 @@ spec:
             - /bin/bash
             - /bootstrap/script/bootstrap.sh
           env:
-            {{- if and .Values.global.alphaBootstrap.enabled (not (has .Values.global.environment (list "prod" "production"))) }}
+            {{- if eq (include "openbao.alpha.enabled" .) "true" }}
             - name: ALPHA_DISPATCHER_SECRET
               valueFrom:
                 secretKeyRef:

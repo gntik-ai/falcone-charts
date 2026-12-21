@@ -57,6 +57,9 @@ spec:
               desired_namespace={{ .Values.eso.namespace | default "eso-system" | quote }}
               desired_ttl={{ .Values.openbao.authReconcile.roleTTLSeconds | int | quote }}
               desired_policies="flow-execution-token,function-invocation,functions,gateway,iam,platform"
+              {{- if eq (include "openbao.alpha.enabled" .) "true" }}
+              desired_policies="alpha-workflow,$desired_policies"
+              {{- end }}
               desired_audience=""
               desired_alias_name_source="serviceaccount_uid"
               desired_token_max_ttl="$desired_ttl"
@@ -228,7 +231,7 @@ spec:
                 bao write "auth/kubernetes/role/$role" \
                   bound_service_account_names="$desired_name" \
                   bound_service_account_namespaces="$desired_namespace" \
-                  token_policies=platform,functions,gateway,iam,function-invocation,flow-execution-token \
+                  token_policies=platform,functions,gateway,iam,function-invocation,flow-execution-token{{ if eq (include "openbao.alpha.enabled" .) "true" }},alpha-workflow{{ end }} \
                   token_ttl="${desired_ttl}s" \
                   audience="$desired_audience" \
                   alias_name_source="$desired_alias_name_source" \

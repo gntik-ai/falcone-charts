@@ -3,7 +3,10 @@
 path "secret/data/{{ (.Values.global.functionInvocation | default dict).remoteKey | default "control-plane/function-invocation" }}" {
   capabilities = ["read"]
 }
-{{ if eq (include "openbao.alpha.enabled" .) "true" }}
+{{- end -}}
+
+{{- define "openbao.policy.alpha" -}}
+{{- if eq (include "openbao.alpha.enabled" .) "true" }}
 {{ range $record := list "worker" "invoke-route" "pg-migration" "pg-runtime" "dispatcher" }}
 path "secret/data/alpha/workflow/{{ $record }}" {
   capabilities = ["read"]
@@ -27,6 +30,15 @@ bao policy write function-invocation "$invocation_dir/policy.hcl" >/dev/null 2>&
   echo "Function invocation signer policy provisioning failed" >&2; exit 1;
 }
 rm -f "$invocation_dir/policy.hcl"
+{{- if eq (include "openbao.alpha.enabled" .) "true" }}
+cat > "$invocation_dir/alpha-policy.hcl" <<'FALCONE_ALPHA_POLICY'
+{{ include "openbao.policy.alpha" . }}
+FALCONE_ALPHA_POLICY
+bao policy write alpha-workflow "$invocation_dir/alpha-policy.hcl" >/dev/null 2>&1 || {
+  echo "Alpha credential policy provisioning failed" >&2; exit 1;
+}
+rm -f "$invocation_dir/alpha-policy.hcl"
+{{- end }}
 invocation_complete() {
   for property in private-key key-id jwks; do
     bao kv get -field="$property" "$invocation_path" >/dev/null 2>&1 || return 1

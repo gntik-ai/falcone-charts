@@ -1,4 +1,4 @@
-{{- if and .Values.global.alphaBootstrap.enabled (not (has .Values.global.environment (list "prod" "production"))) }}
+{{- if eq (include "openbao.alpha.enabled" .) "true" }}
 {{- range $record := list "worker" "invoke-route" "pg-migration" "pg-runtime" "dispatcher" }}
 ---
 apiVersion: external-secrets.io/v1beta1

@@ -58,7 +58,7 @@ data:
 {{ include "in-falcone.consoleAudienceMapper" $ | fromJson | toPrettyJson | nindent 4 }}
 {{- end }}
 {{- end }}
-{{- if and .Values.global.alphaBootstrap.enabled (not (has .Values.global.environment (list "prod" "production"))) }}
+{{- if eq (include "openbao.alpha.enabled" .) "true" }}
   alpha-dispatcher.json: |
     {
       "clientId": "falcone-workflow-dispatcher",

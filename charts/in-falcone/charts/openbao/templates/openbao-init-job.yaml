@@ -24,7 +24,9 @@ spec:
       securityContext: {{- toYaml (merge (deepCopy .Values.openbao.jobPodSecurityContext) (dict "fsGroup" (.Values.openbao.jobPodSecurityContext.runAsUser | default 1000))) | nindent 8 }}
       containers:
         {{- include "openbao.functionInvocation.generator" . | nindent 8 }}
+        {{- if eq (include "openbao.alpha.enabled" .) "true" }}
         {{- include "openbao.alpha.generator" . | nindent 8 }}
+        {{- end }}
         - name: platform-credential-loader
           image: {{ include "openbao.image" (dict "root" . "image" .Values.openbao.credentialSync.image) | quote }}
           imagePullPolicy: {{ .Values.openbao.credentialSync.image.pullPolicy }}
@@ -230,7 +232,7 @@ spec:
               bao write auth/kubernetes/role/eso-role \
                 bound_service_account_names='{{ .Values.eso.serviceAccountName | default "eso-openbao-auth" }}' \
                 bound_service_account_namespaces='{{ .Values.eso.namespace | default "eso-system" }}' \
-                policies=platform,functions,gateway,iam,function-invocation,flow-execution-token ttl={{ .Values.eso.tokenTTL | default "24h" }} >/dev/null
+                policies=platform,functions,gateway,iam,function-invocation,flow-execution-token{{ if eq (include "openbao.alpha.enabled" .) "true" }},alpha-workflow{{ end }} ttl={{ .Values.eso.tokenTTL | default "24h" }} >/dev/null
 
               kv_merge secret/platform/postgresql \
                 username="$(cred in-falcone-postgresql POSTGRESQL_USERNAME)" \
@@ -269,7 +271,9 @@ spec:
                 database="$(cred in-falcone-temporal database)" \
                 visibility-database="$(cred in-falcone-temporal visibility-database)"
               {{- include "openbao.functionInvocation.seed" . | nindent 14 }}
+              {{- if eq (include "openbao.alpha.enabled" .) "true" }}
               {{- include "openbao.alpha.seed" . | nindent 14 }}
+              {{- end }}
               kv_merge secret/gateway/apisix \
                 admin-key="$(cred in-falcone-apisix-admin admin-key)"
               kv_merge secret/gateway/shared \

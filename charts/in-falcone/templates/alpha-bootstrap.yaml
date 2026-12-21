@@ -1,4 +1,4 @@
-{{- if and .Values.global.alphaBootstrap.enabled (not (has .Values.global.environment (list "prod" "production"))) }}
+{{- if eq (include "openbao.alpha.enabled" .) "true" }}
 ---
 apiVersion: v1
 kind: ConfigMap

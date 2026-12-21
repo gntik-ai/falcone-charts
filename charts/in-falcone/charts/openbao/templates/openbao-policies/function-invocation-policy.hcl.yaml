@@ -5,3 +5,6 @@ metadata:
   namespace: {{ .Values.openbao.namespace }}
 data:
   function-invocation.hcl: |{{ include "openbao.policy.functionInvocation" . | nindent 4 }}
+{{- if eq (include "openbao.alpha.enabled" .) "true" }}
+  alpha-workflow.hcl: |{{ include "openbao.policy.alpha" . | nindent 4 }}
+{{- end }}

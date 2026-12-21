@@ -31,9 +31,10 @@ No registry credential is generated.
 
 Fresh installs extend `openbao-init`; upgrades, including Argo's install-mode
 upgrade semantics, extend `openbao-function-invocation-seed`. The existing
-OpenBao bootstrap identity writes the records. The existing ESO-only
-`function-invocation` read policy gains the five exact alpha paths; the platform
-workload policy receives no additional access.
+OpenBao bootstrap identity writes the records. A separate
+`alpha-workflow` read policy grants the five exact alpha paths and is attached
+to the ESO role only when the flag is enabled; the platform workload policy
+receives no additional access.
 
 A dedicated public OpenSSL container generates each missing record on request.
 Generated material exists only in a memory-backed shared volume until OpenBao
@@ -58,6 +59,10 @@ one-shot marker already matches:
   access tokens carry audience `falcone-workflow-facade`.
 - `falcone-workflow-facade`: bearer-only OIDC resource client.
 
+The dispatcher audience mapper is applied only when the client is created.
+Keycloak ignores protocol mappers on client updates, so an existing dispatcher
+client must already have this mapper; this reconciliation does not repair it.
+
 `in-falcone-alpha-workflow-identity` is a non-secret ConfigMap containing `issuer`,
 `jwks-uri`, `audience`, `dispatcher-client-id`, `dispatcher-secret-name`, and
 `dispatcher-secret-key`. Issuer and JWKS URLs follow the chart's configured
@@ -74,7 +79,7 @@ not delete already provisioned Keycloak clients.
 
 ## Tests
 
-Run `node --test tests/alpha-credential-bootstrap.test.mjs` for offline
+Run `node --test tests/blackbox/alpha-credential-bootstrap/alpha-credential-bootstrap.test.mjs` for offline
 create-only/race/failure checks and Helm rendering checks when Helm is installed.
 The offline KV stub keeps its state in memory. Concurrent generator/seed tests
 use non-secret OpenSSL stand-ins to check generation, skip, storage, cleanup and
