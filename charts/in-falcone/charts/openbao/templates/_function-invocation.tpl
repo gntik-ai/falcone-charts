@@ -3,6 +3,13 @@
 path "secret/data/{{ (.Values.global.functionInvocation | default dict).remoteKey | default "control-plane/function-invocation" }}" {
   capabilities = ["read"]
 }
+{{ if eq (include "openbao.alpha.enabled" .) "true" }}
+{{ range $record := list "worker" "invoke-route" "pg-migration" "pg-runtime" "dispatcher" }}
+path "secret/data/alpha/workflow/{{ $record }}" {
+  capabilities = ["read"]
+}
+{{ end }}
+{{ end }}
 {{- end -}}
 
 {{/* Shared install/upgrade bootstrap. CAS=0 never replaces a retained signer. */}}

@@ -24,6 +24,7 @@ spec:
       securityContext: {{- toYaml (merge (deepCopy .Values.openbao.jobPodSecurityContext) (dict "fsGroup" (.Values.openbao.jobPodSecurityContext.runAsUser | default 1000))) | nindent 8 }}
       containers:
         {{- include "openbao.functionInvocation.generator" . | nindent 8 }}
+        {{- include "openbao.alpha.generator" . | nindent 8 }}
         - name: platform-credential-loader
           image: {{ include "openbao.image" (dict "root" . "image" .Values.openbao.credentialSync.image) | quote }}
           imagePullPolicy: {{ .Values.openbao.credentialSync.image.pullPolicy }}
@@ -268,6 +269,7 @@ spec:
                 database="$(cred in-falcone-temporal database)" \
                 visibility-database="$(cred in-falcone-temporal visibility-database)"
               {{- include "openbao.functionInvocation.seed" . | nindent 14 }}
+              {{- include "openbao.alpha.seed" . | nindent 14 }}
               kv_merge secret/gateway/apisix \
                 admin-key="$(cred in-falcone-apisix-admin admin-key)"
               kv_merge secret/gateway/shared \

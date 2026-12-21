@@ -1,0 +1,15 @@
+{{- if and .Values.global.alphaBootstrap.enabled (not (has .Values.global.environment (list "prod" "production"))) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: in-falcone-alpha-workflow-identity
+  namespace: {{ .Release.Namespace }}
+data:
+  issuer: {{ printf "%s/realms/%s" .Values.global.keycloakIssuerBaseUrl .Values.bootstrap.oneShot.keycloak.realm.realm | quote }}
+  jwks-uri: {{ printf "%s/realms/%s/protocol/openid-connect/certs" (tpl .Values.global.keycloakJwksBaseUrl .) .Values.bootstrap.oneShot.keycloak.realm.realm | quote }}
+  audience: falcone-workflow-facade
+  dispatcher-client-id: falcone-workflow-dispatcher
+  dispatcher-secret-name: in-falcone-alpha-workflow-dispatcher
+  dispatcher-secret-key: value
+{{- end }}

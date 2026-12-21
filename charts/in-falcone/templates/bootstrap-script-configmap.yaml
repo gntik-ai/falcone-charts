@@ -677,11 +677,43 @@ data:
       log "reconciled platform console audience mapper"
     }
 
+{{- if and .Values.global.alphaBootstrap.enabled (not (has .Values.global.environment (list "prod" "production"))) }}
+    # Secrets stay in process memory and go to Keycloak through stdin. Never log
+    # provider bodies: a failed client request can contain the submitted secret.
+    ensure_alpha_identities() {
+      local token="$1" client_id payload response uuid status kind
+      require_env ALPHA_DISPATCHER_SECRET
+      for kind in facade dispatcher; do
+        client_id="falcone-workflow-$kind"
+        payload="$(cat "$PAYLOAD_DIR/alpha-$kind.json")"
+        if [ "$kind" = dispatcher ]; then
+          payload="$(printf '%s' "$payload" | jq --arg secret "$ALPHA_DISPATCHER_SECRET" '. + {secret:$secret}')"
+        fi
+        response="$(curl -fsS -H "Authorization: Bearer $token" \
+          "$KEYCLOAK_BASE_URL/admin/realms/$KEYCLOAK_REALM_ID/clients?clientId=$client_id" 2>/dev/null)" || return 1
+        uuid="$(printf '%s' "$response" | jq -er --arg client "$client_id" '
+          if type == "array" and length <= 1 then . else error("shape") end
+          | if length == 0 then "" else .[0] | select(.clientId == $client) | .id
+          | strings | select(test("^[A-Za-z0-9_-]+$")) end' 2>/dev/null)" || return 1
+        local method=POST endpoint="$KEYCLOAK_BASE_URL/admin/realms/$KEYCLOAK_REALM_ID/clients"
+        if [ -n "$uuid" ]; then method=PUT; endpoint="$endpoint/$uuid"; fi
+        status="$(printf '%s' "$payload" | curl -sS -o /dev/null -w '%{http_code}' \
+          -X "$method" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+          --data-binary @- "$endpoint" 2>/dev/null)" || return 1
+        case "$status" in 201|204) ;; *) echo "[bootstrap] alpha identity reconciliation failed" >&2; return 1 ;; esac
+      done
+      unset payload response
+    }
+{{- end }}
+
     run_upgrade_reconciliation() {
       local token
       token="$(require_keycloak_token)"
       ensure_keycloak_login_settings "$token"
       ensure_console_audience "$token"
+{{- if and .Values.global.alphaBootstrap.enabled (not (has .Values.global.environment (list "prod" "production"))) }}
+      ensure_alpha_identities "$token"
+{{- end }}
       unset token
 {{- if eq (toString (dig "config" "inline" "APISIX_STAND_ALONE" "false" .Values.apisix)) "true" }}
       # APISIX runs in standalone mode (APISIX_STAND_ALONE=true, the chart default): routes are
