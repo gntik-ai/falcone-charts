@@ -1,6 +1,6 @@
 {{- if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}
 {{- $f := .Values.global.alphaFunctions -}}
-{{- $manifestDigest := "sha256:2c15daac5cd38ebbaa9cacacfd1f86754bf2decf4a7a673d459902adcbc0356c" -}}
+{{- $manifestDigest := .Values.global.alphaProof.componentOciDigest -}}
 {{- $artifactDigest := "sha256:5b1f5a4e00c1000d76ec9fa6bb2e40e1b80d0d170270b7bb23bee1275ab2b4e4" -}}
 {{- $name := printf "%s-alpha-functions" .Release.Name -}}
 {{- $relay := "falcone-alpha-functions-relay.internal" -}}
@@ -126,7 +126,11 @@ metadata:
   annotations: {argocd.argoproj.io/sync-wave: "2"}
 spec:
   selector: {falcone.dev/native-alpha: python}
-  ports: [{name: execute, port: 8080, targetPort: execute}]
+  ports:
+    - {name: execute, port: 8080, targetPort: execute}
+    {{- if eq (include "in-falcone.alphaProof.enabled" .) "true" }}
+    - {name: probes, port: 8081, targetPort: probes}
+    {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -264,6 +268,12 @@ spec:
             matchLabels:
               {{- include "in-falcone.componentSelectorLabels" (dict "root" . "component" "controlPlane") | nindent 14 }}
       ports: [{protocol: TCP, port: 8080}]
+    {{- if eq (include "in-falcone.alphaProof.enabled" .) "true" }}
+    - from:
+        - podSelector:
+            matchLabels: {falcone.dev/alpha-proof: python-functions}
+      ports: [{protocol: TCP, port: 8081}]
+    {{- end }}
   egress:
     - to:
         - namespaceSelector:

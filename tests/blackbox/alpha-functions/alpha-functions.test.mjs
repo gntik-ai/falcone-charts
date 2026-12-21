@@ -105,7 +105,7 @@ test('credentials and private keys have only their intended containers; renderin
   });
   assert.deepEqual(consumers('in-falcone-function-invocation'), [`${cp.metadata.name}/control-plane`]);
   assert.deepEqual(consumers('in-falcone-alpha-functions-component-signer'), [`${cp.metadata.name}/control-plane`]);
-  assert.deepEqual(consumers('in-falcone-alpha-functions-fetch'), [`${pool.metadata.name}/fetch-token`]);
+  assert.deepEqual(consumers('in-falcone-alpha-functions-fetch'), [`${pool.metadata.name}/fetch-token`, `in-falcone-alpha-proof-seed/seed`]);
   assert.deepEqual(consumers('in-falcone-alpha-functions-dispatcher').sort(), [`${cp.metadata.name}/control-plane`].sort());
   const publicSecret = named('ExternalSecret', 'alpha-functions-component-signer-public');
   assert.deepEqual(publicSecret.spec.data.map(d => d.remoteRef.property), ['public-key']);
@@ -187,7 +187,8 @@ test('relay permits only GET of JWKS and scoped components, with pinned loopback
   assert.equal(new URL(settings.jwksEndpoint).hostname, pod.hostAliases[0].hostnames[0]);
   const policy = named('NetworkPolicy', 'falcone-bbx-alpha-functions').spec;
   assert.deepEqual(policy.policyTypes, ['Ingress', 'Egress']);
-  assert.equal(policy.ingress.length, 1);
+  assert.equal(policy.ingress.length, 2);
+  assert.deepEqual(policy.ingress[1], {from: [{podSelector: {matchLabels: {"falcone.dev/alpha-proof": "python-functions"}}}], ports: [{protocol: "TCP", port: 8081}]});
   assert.deepEqual(policy.ingress[0].ports, [{ protocol: 'TCP', port: 8080 }]);
   assert.deepEqual(policy.ingress[0].from[0].podSelector.matchLabels, cp.spec.selector.matchLabels);
   assert.equal(policy.ingress[0].from[0].namespaceSelector.matchLabels['kubernetes.io/metadata.name'], 'falcone-bbx');

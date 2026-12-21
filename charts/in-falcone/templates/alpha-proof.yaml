@@ -1,0 +1,208 @@
+{{- if eq (include "in-falcone.alphaProof.enabled" .) "true" }}
+{{- $p := .Values.global.alphaProof -}}
+{{- $ids := required "alphaProof requires alphaWorkflow.idsConfigMap" .Values.global.alphaWorkflow.idsConfigMap -}}
+{{- $image := include "component-wrapper.renderImage" (dict "Values" .Values "Release" .Release "image" .Values.controlPlane.image "name" "alpha proof") -}}
+{{- $bao := include "in-falcone.openbaoAddress" . -}}
+{{- $identity := include "in-falcone.alphaWorkflow.identity" . | fromJson -}}
+{{- $api := printf "https://%s" .Values.publicSurface.hostnames.api -}}
+{{- if not (regexMatch "^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$" $p.baoPath) }}{{ fail "alphaProof.baoPath must be a KV-relative path" }}{{ end -}}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" $p.componentOciDigest) }}{{ fail "alphaProof.componentOciDigest must be an immutable manifest digest" }}{{ end -}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: in-falcone-alpha-proof-settings
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+data:
+  settings.json: '{}'
+  identity.mjs: |
+{{ .Files.Get "files/alpha-proof/identity.mjs" | indent 4 }}
+  runner.mjs: |
+{{ .Files.Get "files/alpha-proof/runner.mjs" | indent 4 }}
+  auth.mjs: |
+{{ .Files.Get "files/alpha-proof/auth.mjs" | indent 4 }}
+{{- $journeys := list "seed" -}}
+{{- if eq (include "openbao.alpha.enabled" .) "true" }}{{- $journeys = append $journeys "flows" -}}{{- end -}}
+{{- if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}{{- $journeys = append $journeys "python-functions" -}}{{- end -}}
+{{- range $journey := $journeys }}
+{{- $seed := eq $journey "seed" -}}
+{{- $name := printf "in-falcone-alpha-proof-%s" $journey -}}
+{{ printf "\n" }}---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [{{ $ids | quote }}]
+    verbs: [get]
+  {{- if not $seed }}
+  # Kubernetes RBAC cannot limit create by resourceNames. No update/delete/list.
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get]
+  {{- end }}
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}}
+subjects:
+  - {kind: ServiceAccount, name: {{ $name }}, namespace: {{ $.Release.Namespace }}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  annotations:
+    argocd.argoproj.io/hook: {{ ternary "Sync" "PostSync" $seed }}
+    argocd.argoproj.io/sync-wave: {{ ternary "5" (ternary "7" "8" (eq $journey "flows")) $seed | quote }}
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ ternary 1200 3600 $seed }}
+  template:
+    metadata:
+      labels: {falcone.dev/alpha-proof: {{ $journey }}}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ $name }}
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      {{- if or $seed (eq $journey "flows") }}
+      initContainers:
+        {{- if $seed }}
+        - name: openbao-login
+          image: {{ $image | quote }}
+          command: [node, /settings/auth.mjs]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          env:
+            - {name: ALPHA_PROOF_BAO_URL, value: {{ $bao | quote }}}
+            - {name: NODE_EXTRA_CA_CERTS, value: /ca/ca.crt}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: ca, mountPath: /ca, readOnly: true}
+            - {name: auth, mountPath: /auth}
+        {{- else if eq $journey "flows" }}
+        - name: workflow-ca
+          image: {{ $image | quote }}
+          command: [node, -e]
+          args:
+            - "const fs=require('node:fs');fs.writeFileSync('/trust/ca.pem',['/ca/ca.crt','/workflow-tls/tls.crt'].map(p=>fs.readFileSync(p,'utf8')).join('\\n'));"
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          volumeMounts:
+            - {name: ca, mountPath: /ca, readOnly: true}
+            - {name: workflow-tls, mountPath: /workflow-tls, readOnly: true}
+            - {name: trust, mountPath: /trust}
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: {{ $journey }}
+          image: {{ $image | quote }}
+          workingDir: /repo
+          command: [node]
+          {{- if $seed }}
+          args: [/settings/runner.mjs, seed]
+          {{- else }}
+          args: [--import, /settings/identity.mjs, /settings/runner.mjs, run, {{ $journey }}]
+          {{- end }}
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
+          env:
+            - {name: FALCONE_PROOF_ARGO_APPLICATION, value: {{ $p.argoApplication | default $.Release.Name | quote }}}
+            - {name: ALPHA_PROOF_SCOPE, value: falcone-staging}
+            - {name: ALPHA_PROOF_IDS_CONFIGMAP, value: {{ $ids | quote }}}
+            - {name: FUNCTIONS_MIGRATION_API_URL, value: {{ $api | quote }}}
+            - {name: NODE_EXTRA_CA_CERTS, value: {{ ternary "/trust/ca.pem" "/ca/ca.crt" (eq $journey "flows") }}}
+            {{- if $seed }}
+            - {name: ALPHA_PROOF_BAO_URL, value: {{ $bao | quote }}}
+            - {name: ALPHA_PROOF_BAO_PATH, value: {{ printf "secret/data/%s" $p.baoPath | quote }}}
+            - {name: ALPHA_PROOF_BAO_TOKEN_FILE, value: /auth/token}
+            - {name: ALPHA_PROOF_PLATFORM_CREDENTIAL_FILE, value: /platform/credential.json}
+            - {name: ALPHA_PROOF_WORKFLOW_INVOKE_SECRET_FILE, value: /invoke/value}
+            - {name: ALPHA_PROOF_FUNCTIONS_FETCH_SECRET_FILE, value: /fetch/value}
+            - {name: ALPHA_PROOF_COMPONENT_OCI_DIGEST, value: {{ $p.componentOciDigest | quote }}}
+            {{- else }}
+            - {name: ALPHA_PROOF_SETTINGS_FILE, value: /settings/settings.json}
+            - {name: ALPHA_PROOF_CREDENTIALS_FILE, value: /credentials/credentials.json}
+            - {name: ALPHA_PROOF_DATABASE_URL_FILE, value: /database/url}
+            - {name: FALCONE_PROOF_IMAGE, value: {{ $image | quote }}}
+            - {name: FALCONE_PROOF_JOURNEY, value: {{ $journey }}}
+            - name: ALPHA_PROOF_RUN_ID
+              valueFrom: {fieldRef: {fieldPath: metadata.uid}}
+            - {name: ALPHA_PROOF_EVIDENCE_CONFIGMAP, value: "alpha-proof-{{ $journey }}-$(ALPHA_PROOF_RUN_ID)"}
+            {{- if eq $journey "python-functions" }}
+            - {name: FUNCTIONS_NATIVE_ALPHA, value: "true"}
+            - {name: FUNCTIONS_INSTALLATION_SCOPE, value: non-production}
+            - {name: STORAGE_S3_ENDPOINT, value: "{{ $.Values.controlPlane.coreServices.storageS3Scheme }}://{{ $.Release.Name }}-seaweedfs-s3:{{ $.Values.controlPlane.coreServices.storageS3Port }}"}
+            - name: STORAGE_S3_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: in-falcone-storage, key: s3_access_key}}
+            - name: STORAGE_S3_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: in-falcone-storage, key: s3_secret_key}}
+            - {name: FUNCTIONS_NATIVE_ARTIFACT_BUCKET, value: {{ $.Values.global.alphaFunctions.artifactBucket | quote }}}
+            - {name: NATIVE_WORKER_READINESS_URL, value: "http://{{ $.Release.Name }}-alpha-functions:8081/readyz"}
+            {{- end }}
+            {{- if eq $journey "flows" }}
+            - {name: FLOWS_NATIVE_URL, value: "https://{{ $.Release.Name }}-alpha-workflow-engine.{{ $.Release.Namespace }}.svc:8443"}
+            - {name: FLOWS_NATIVE_ISSUER, value: {{ $identity.issuer | quote }}}
+            - {name: FLOWS_NATIVE_AUDIENCE, value: {{ $identity.audience | quote }}}
+            - {name: FLOWS_NATIVE_CALLER, value: {{ $identity.caller | quote }}}
+            - {name: FLOWS_NATIVE_KEY_ID, value: {{ $identity.keyId | quote }}}
+            - {name: FLOWS_NATIVE_PRIVATE_KEY_FILE, value: /facade/private-key}
+            - {name: FLOWS_NATIVE_PLANS, value: "[]"}
+            {{- end }}
+            - {name: FLOWS_NATIVE_ALPHA, value: "true"}
+            {{- include "in-falcone.alphaWorkflow.jwtEnv" $ | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: ca, mountPath: /ca, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+            {{- if $seed }}
+            - {name: auth, mountPath: /auth, readOnly: true}
+            - {name: platform, mountPath: /platform, readOnly: true}
+            - {name: invoke, mountPath: /invoke, readOnly: true}
+            - {name: fetch, mountPath: /fetch, readOnly: true}
+            {{- else }}
+            {{- if eq $journey "flows" }}
+            - {name: facade, mountPath: /facade, readOnly: true}
+            - {name: trust, mountPath: /trust, readOnly: true}
+            {{- end }}
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+            - {name: database, mountPath: /database, readOnly: true}
+            {{- end }}
+      volumes:
+        - {name: settings, configMap: {name: in-falcone-alpha-proof-settings}}
+        - name: ca
+          secret:
+            secretName: in-falcone-openbao-client-ca
+            items: [{key: ca.crt, path: ca.crt}]
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+        {{- if $seed }}
+        - {name: auth, emptyDir: {medium: Memory, sizeLimit: 1Mi}}
+        - {name: platform, secret: {secretName: in-falcone-alpha-proof-platform, defaultMode: 0440}}
+        - {name: invoke, secret: {secretName: in-falcone-alpha-workflow-invoke-route, defaultMode: 0440}}
+        - {name: fetch, secret: {secretName: in-falcone-alpha-functions-fetch, defaultMode: 0440}}
+        {{- else }}
+        {{- if eq $journey "flows" }}
+        - {name: facade, secret: {secretName: in-falcone-alpha-workflow-facade, defaultMode: 0440, items: [{key: private-key, path: private-key}]}}
+        - {name: workflow-tls, secret: {secretName: in-falcone-alpha-workflow-engine-tls, items: [{key: tls.crt, path: tls.crt}]}}
+        - {name: trust, emptyDir: {sizeLimit: 1Mi}}
+        {{- end }}
+        - {name: credentials, secret: {secretName: in-falcone-alpha-proof-credentials, defaultMode: 0440}}
+        - {name: database, secret: {secretName: in-falcone-alpha-proof-database, defaultMode: 0440}}
+        {{- end }}
+{{- end }}
+{{- end }}

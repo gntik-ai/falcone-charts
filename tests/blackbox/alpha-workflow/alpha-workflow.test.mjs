@@ -60,7 +60,7 @@ test('all mounted chart-owned dependencies precede alpha workloads and the execu
       const resource = objects.find(o => (o.kind === kind && o.metadata.name === name)
         || (kind === 'Secret' && o.kind === 'ExternalSecret' && o.spec.target.name === name)
         || (kind === 'Secret' && o.kind === 'Certificate' && o.spec.secretName === name));
-      // ids.json is owned by #121, existing cluster-managed credentials need no new wave.
+      // The seed creates ids.json; existing cluster-managed credentials need no new wave.
       if (resource) assert.ok(wave(resource) < wave(object), `${object.metadata.name}: ${kind}/${name}`);
     }
   }
@@ -75,27 +75,27 @@ test('all mounted chart-owned dependencies precede alpha workloads and the execu
   }
 });
 
-test('sync reserves wave 5 for the external proof seed after control-plane and executor', () => {
+test('sync runs the proof seed in wave 5 after control-plane and executor', () => {
   const controlPlane = objects.find(o => o.kind === 'Deployment'
     && o.spec.template.spec.containers.some(c => c.name === 'control-plane'));
   assert.ok(controlPlane);
   assert.equal(wave(executor), 3, 'executor must not wait for migration health');
   const seedWave = 5;
   for (const prerequisite of [controlPlane, executor]) assert.ok(wave(prerequisite) < seedWave);
-  assert.equal(objects.some(o => wave(o) === seedWave), false, 'seed wave must be empty');
+  assert.deepEqual(objects.filter(o => wave(o) === seedWave).map(o => o.metadata.name), ['in-falcone-alpha-proof-seed']);
   for (const role of ['engine', 'worker']) {
     assert.ok(wave(deployment(role)) > seedWave);
   }
-  // Native CA publication and workflow migration precede the #121 proof seed.
+  // Native CA publication and workflow migration precede the proof seed.
   assert.deepEqual(objects.filter(o => o.kind === 'Job'
-    && /alpha|proof/i.test(o.metadata.name)).map(o => o.metadata.name).sort(), [migration.metadata.name, 'in-falcone-alpha-functions-ca-publisher'].sort());
+    && /alpha|proof/i.test(o.metadata.name)).map(o => o.metadata.name).sort(), [migration.metadata.name, 'in-falcone-alpha-functions-ca-publisher', 'in-falcone-alpha-proof-seed', 'in-falcone-alpha-proof-flows', 'in-falcone-alpha-proof-python-functions'].sort());
 });
 
 test('private keys, database passwords and invoke-route mounts have separate consumers', () => {
   const consumers = secret => workloadPodSpecs(objects).filter(({podSpec}) => (podSpec.volumes ?? []).some(v => v.secret?.secretName === secret));
-  assert.deepEqual(consumers('in-falcone-alpha-workflow-facade').map(x => x.object.metadata.name), [executor.metadata.name]);
+  assert.deepEqual(consumers('in-falcone-alpha-workflow-facade').map(x => x.object.metadata.name), [executor.metadata.name, 'in-falcone-alpha-proof-flows']);
   assert.deepEqual(consumers('in-falcone-alpha-workflow-pg-migration').map(x => x.object.metadata.name), [migration.metadata.name]);
-  assert.deepEqual(consumers('in-falcone-alpha-workflow-invoke-route').map(x => x.object.metadata.name), [deployment('worker').metadata.name]);
+  assert.deepEqual(consumers('in-falcone-alpha-workflow-invoke-route').map(x => x.object.metadata.name), [deployment('worker').metadata.name, 'in-falcone-alpha-proof-seed']);
   assert.deepEqual(consumers('in-falcone-alpha-workflow-worker').map(x => x.object.metadata.name), [deployment('worker').metadata.name]);
   const engineSecrets = pod('engine').volumes.flatMap(v => v.secret ? [v.secret.secretName] : []);
   for (const identity of ['facade', 'worker']) {
@@ -148,8 +148,8 @@ test('ids ConfigMap is configurable, required only when enabled, and never creat
 
 test('scope initialization waits for #2219 ids.json and renders exact engine and worker scopes', async () => {
   const ids = {tenantId: 'tenant-from-seed', workspaceId: 'workspace-from-seed', flowsWorkspaceId: 'other', namedWorkspaceId: 'named', functions: {}, namedFunctionIds: {}, allowList: []};
-  assert.deepEqual(proofScope(ids), {tenantId: ids.tenantId, workspaceId: ids.workspaceId});
-  for (const invalid of [{}, {tenantId: 't'}, {tenantId: 't', workspaceId: ''}]) assert.throws(() => proofScope(invalid));
+  assert.deepEqual(proofScope(ids), {tenantId: ids.tenantId, workspaceId: ids.flowsWorkspaceId});
+  for (const invalid of [{}, {tenantId: 't'}, {tenantId: 't', workspaceId: ''}, {tenantId: 't', workspaceId: 'functions-only'}]) assert.throws(() => proofScope(invalid));
   for (const role of ['engine', 'worker']) {
     let attempts = 0, waits = 0, output;
     await configure({ALPHA_ROLE: role}, {
@@ -200,13 +200,13 @@ test('refresher writes atomically with mode 0400 in Memory and retries without a
   // Synthetic response held in process memory, never written by the test.
   const accessToken = `${encode({alg:'RS256', kid:'active'})}.${encode({iss:issuer, aud:audience, exp:400})}.synthetic`;
   const events = [];
-  const config = {scope: {workspaceId: 'seed-workspace'}, serviceCredentialTrust: {issuer, audience, keyId: 'active'}};
+  const config = {scope: proofScope({tenantId: 'seed-tenant', workspaceId: 'functions-workspace', flowsWorkspaceId: 'flows-workspace'}), serviceCredentialTrust: {issuer, audience, keyId: 'active'}};
   const dependencies = {
     env: {KEYCLOAK_JWKS_URL: 'http://keycloak:8080/realms/in-falcone-platform/protocol/openid-connect/certs'}, now: () => 100000,
     read: async path => path === '/config/worker.json' ? JSON.stringify(config) : 'synthetic-client-secret',
     fetchImpl: async (url, request) => {
       assert.equal(url, 'http://keycloak:8080/realms/in-falcone-platform/protocol/openid-connect/token');
-      assert.equal(request.body.get('client_id'), 'sa-alpha-proof-invoker-seed-workspace');
+      assert.equal(request.body.get('client_id'), 'sa-alpha-proof-invoker-flows-workspace');
       assert.equal(request.body.get('grant_type'), 'client_credentials');
       assert.equal(request.body.get('client_secret'), 'synthetic-client-secret');
       return {ok: true, json: async () => ({access_token: accessToken, expires_in: 300})};

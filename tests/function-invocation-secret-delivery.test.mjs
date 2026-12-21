@@ -39,7 +39,11 @@ function verifySignerPolicies(objects, remoteKey) {
       const attached = body.match(/(?:token_policies|policies)=([^\s]+)/)[1].split(',');
       return { name, names, attached };
     });
-  assert.equal(roles.length, 7, 'inspect every bootstrap role, including ESO and the reconciler');
+  const proofSeed = objects.some(o => o.kind === 'Job' && o.metadata.name === 'in-falcone-alpha-proof-seed');
+  assert.equal(roles.length, proofSeed ? 8 : 7, 'inspect every bootstrap role, including ESO, the reconciler and optional proof seed');
+  if (proofSeed) assert.deepEqual(roles.find(r => r.name === 'alpha-proof-seed'), {
+    name: 'alpha-proof-seed', names: ['in-falcone-alpha-proof-seed'], attached: ['alpha-proof-seed'],
+  });
   assert.deepEqual(roles.filter((r) => r.attached.includes('function-invocation')).map((r) => r.name),
     ['eso-role'], 'only ESO may carry the dedicated signer read policy');
   const tenantAccounts = objects.filter((o) => o.kind === 'ServiceAccount'

@@ -20,6 +20,13 @@ path "secret/data/alpha/functions/{{ $record }}" {
 {{ end }}
 {{ end }}
 {{ end }}
+{{- if eq (include "in-falcone.alphaProof.enabled" .) "true" }}
+{{ range $record := list "functions/operator" "functions/test" "dry-run/operator" "flows/operator" "flows/test" }}
+path "secret/data/{{ $.Values.global.alphaProof.baoPath }}/{{ $record }}" {
+  capabilities = ["read"]
+}
+{{ end }}
+{{ end }}
 {{- end -}}
 
 {{/* Shared install/upgrade bootstrap. CAS=0 never replaces a retained signer. */}}
@@ -45,6 +52,9 @@ bao policy write alpha-workflow "$invocation_dir/alpha-policy.hcl" >/dev/null 2>
   echo "Alpha credential policy provisioning failed" >&2; exit 1;
 }
 rm -f "$invocation_dir/alpha-policy.hcl"
+{{- end }}
+{{- if eq (include "in-falcone.alphaProof.enabled" .) "true" }}
+{{ include "in-falcone.alphaProof.bootstrap" . }}
 {{- end }}
 invocation_complete() {
   for property in private-key key-id jwks; do
