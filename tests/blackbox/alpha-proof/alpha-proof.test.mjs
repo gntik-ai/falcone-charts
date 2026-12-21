@@ -110,6 +110,12 @@ test('commands use the managed falcone image, file credentials, HTTPS API and no
   }
 });
 
+test('ESO database URL preserves percent-encoded spaces in the staging template', () => {
+  const url = named('ExternalSecret', 'alpha-proof-database').spec.target.template.data.url;
+  assert.doesNotMatch(url, /%!/);
+  assert.equal(url, 'postgresql://{{ .username | urlquery | replace "+" "%20" }}:{{ .password | urlquery | replace "+" "%20" }}@falcone-bbx-postgresql:5432/in_falcone');
+});
+
 test('ESO renders one credentials JSON from exactly the seeded records, without values', () => {
   const es = named('ExternalSecret','alpha-proof-credentials');
   assert.equal(wave(es), 6);
