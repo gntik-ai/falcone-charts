@@ -1,5 +1,8 @@
 # in-falcone chart
 
+Staging alpha secret names, OpenBao paths, and workflow identity configuration are
+documented in the [alpha credential bootstrap contract](docs/alpha-credential-bootstrap.md).
+
 Shared executor/worker flow signing-key delivery, ESO readiness, rollout order,
 and rollback constraints are in the [flow execution-token secret runbook](docs/flow-execution-token-secret.md).
 

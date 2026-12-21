@@ -1,0 +1,29 @@
+{{- if eq (include "openbao.alpha.enabled" .) "true" }}
+{{- range $record := list "worker" "invoke-route" "pg-migration" "pg-runtime" "dispatcher" }}
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: alpha-workflow-{{ $record }}
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "5"
+spec:
+  refreshInterval: {{ $.Values.eso.refreshInterval | default "1h" | quote }}
+  secretStoreRef: { name: openbao-backend, kind: ClusterSecretStore }
+  target:
+    name: in-falcone-alpha-workflow-{{ $record }}
+    creationPolicy: Orphan
+    deletionPolicy: Retain
+  data:
+    {{- $properties := list "value" }}
+    {{- if eq $record "worker" }}{{- $properties = list "private-key" "public-key" }}{{- end }}
+    {{- range $property := $properties }}
+    - secretKey: {{ $property }}
+      remoteRef:
+        key: alpha/workflow/{{ $record }}
+        property: {{ $property }}
+    {{- end }}
+{{- end }}
+{{- end }}

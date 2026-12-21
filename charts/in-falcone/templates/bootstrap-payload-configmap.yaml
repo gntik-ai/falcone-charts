@@ -58,6 +58,38 @@ data:
 {{ include "in-falcone.consoleAudienceMapper" $ | fromJson | toPrettyJson | nindent 4 }}
 {{- end }}
 {{- end }}
+{{- if eq (include "openbao.alpha.enabled" .) "true" }}
+  alpha-dispatcher.json: |
+    {
+      "clientId": "falcone-workflow-dispatcher",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [{
+        "name": "workflow-facade-audience",
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-audience-mapper",
+        "config": {
+          "included.client.audience": "falcone-workflow-facade",
+          "access.token.claim": "true",
+          "id.token.claim": "false"
+        }
+      }]
+    }
+  alpha-facade.json: |
+    {
+      "clientId": "falcone-workflow-facade",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    }
+{{- end }}
   governance-plans.json: |
 {{ toPrettyJson .Values.bootstrap.oneShot.governanceCatalog.plans | nindent 4 }}
   governance-quota-policies.json: |

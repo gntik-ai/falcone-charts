@@ -33,6 +33,7 @@ const fakeBin = resolve(fixtureRoot, 'fake-bin')
 const repairTool = resolve(umbrellaChart, 'migrations/revision-20-repair.sh')
 const recoveryTool = resolve(umbrellaChart, 'migrations/revision-20-forward-recovery.sh')
 const stagingValues = resolve(umbrellaChart, 'values/staging.yaml')
+const alphaBootstrapEnabled = readYaml(stagingValues).global?.alphaBootstrap?.enabled === true
 const externalSecretsFixture = resolve(fixtureRoot, 'external-secrets-ready.json')
 const revision20Manifest = resolve(fixtureRoot, 'revision-20-ownership-manifest.json')
 const phaseAAttestationTemplate = resolve(fixtureRoot, 'phase-a-attestation.template.json')
@@ -518,48 +519,55 @@ test('the no-root Phase-A pass reruns owner, image, auth-unchanged, store, fourt
 })
 
 // bbx-repair-staging-023 | fn-revision20-owner-topology | OpenSpec #### Scenario: External controller is reused
-test('sanitized revision-20 fixture preserves the real bundled topology while canonical render keeps only Falcone integration resources', () => {
-  const fixture = JSON.parse(readFileSync(revision20Manifest, 'utf8'))
-  assert.deepEqual(fixture.source, {
-    commit: '7c2775f4d845',
-    chart: 'in-falcone-0.4.1',
-    release: 'falcone',
-    revision: '20',
-    namespace: 'in-falcone-staging',
-    sanitized: true,
-  })
-  assert.equal(fixture.bundledOperatorResources.length, 30)
-  assert.equal(fixture.liveExternalOwnerResources.length, 21)
-  assert.equal(fixture.liveExternalOwnerNamespace.helmAnnotated, false)
-  assert.equal(fixture.falconeIntegrationResources.length, 15)
+for (const alphaEnabled of [alphaBootstrapEnabled, !alphaBootstrapEnabled]) {
+  test(`alphaBootstrap=${alphaEnabled}: sanitized revision-20 fixture preserves the real bundled topology while canonical render keeps only Falcone integration resources`, () => {
+    const fixture = JSON.parse(readFileSync(revision20Manifest, 'utf8'))
+    assert.deepEqual(fixture.source, {
+      commit: '7c2775f4d845',
+      chart: 'in-falcone-0.4.1',
+      release: 'falcone',
+      revision: '20',
+      namespace: 'in-falcone-staging',
+      sanitized: true,
+    })
+    assert.equal(fixture.bundledOperatorResources.length, 30)
+    assert.equal(fixture.liveExternalOwnerResources.length, 21)
+    assert.equal(fixture.liveExternalOwnerNamespace.helmAnnotated, false)
+    assert.equal(fixture.falconeIntegrationResources.length, 15)
 
-  const render = run('helm', [
-    'template', 'falcone-bbx', umbrellaChart,
-    '--namespace', 'in-falcone-staging', '--include-crds', '-f', stagingValues,
-  ])
-  assertSuccess(render, 'canonical external-ESO staging render')
-  const objects = yamlDocuments(render.stdout)
-  const integrations = objects.filter((object) => object.kind === 'ClusterSecretStore' || object.kind === 'ExternalSecret')
-    .map((object) => `${object.kind}/${object.metadata?.namespace ?? 'in-falcone-staging'}/${object.metadata?.name}`)
-    .sort()
-  const expected = fixture.falconeIntegrationResources
-    .map((object) => `${object.kind}/${object.namespace ?? 'in-falcone-staging'}/${object.name}`)
-    // Preserve the historical inventory; #972, #975 and #976 add these integrations.
-    .concat('ExternalSecret/in-falcone-staging/platform-function-invocation',
-      'ExternalSecret/in-falcone-staging/iam-invitation-email-hmac',
-      'ExternalSecret/in-falcone-staging/flows-execution-token')
-    .sort()
-  assert.deepEqual(integrations, expected)
-  assert.equal(objects.filter((object) => object.kind === 'ExternalSecret').length, 17)
-  assertInvitationHmacExternalSecret(objects, 'in-falcone-staging', false)
-  const signer = named(objects, 'ExternalSecret', 'platform-function-invocation', 'in-falcone-staging')
-  assert.deepEqual(signer.spec.secretStoreRef,
-    { name: 'openbao-backend', kind: 'ClusterSecretStore' })
-  assert.equal(signer.spec.target.name, 'in-falcone-function-invocation')
-  assert.equal(signer.spec.target.creationPolicy, 'Orphan')
-  assert.equal(signer.spec.target.deletionPolicy, 'Retain')
-  assert.ok(!objects.some((object) => object.metadata?.namespace === 'external-secrets'))
-})
+    const render = run('helm', [
+      'template', 'falcone-bbx', umbrellaChart,
+      '--namespace', 'in-falcone-staging', '--include-crds', '-f', stagingValues,
+      '--set', `global.alphaBootstrap.enabled=${alphaEnabled}`,
+    ])
+    assertSuccess(render, 'canonical external-ESO staging render')
+    const objects = yamlDocuments(render.stdout)
+    const integrations = objects.filter((object) => object.kind === 'ClusterSecretStore' || object.kind === 'ExternalSecret')
+      .map((object) => `${object.kind}/${object.metadata?.namespace ?? 'in-falcone-staging'}/${object.metadata?.name}`)
+      .sort()
+    const alphaNames = alphaEnabled
+      ? ['dispatcher', 'invoke-route', 'pg-migration', 'pg-runtime', 'worker']
+        .map((name) => `ExternalSecret/in-falcone-staging/alpha-workflow-${name}`)
+      : []
+    const expected = fixture.falconeIntegrationResources
+      .map((object) => `${object.kind}/${object.namespace ?? 'in-falcone-staging'}/${object.name}`)
+      // Preserve the historical inventory; #972, #975 and #976 add these integrations.
+      .concat('ExternalSecret/in-falcone-staging/platform-function-invocation',
+        'ExternalSecret/in-falcone-staging/iam-invitation-email-hmac',
+        'ExternalSecret/in-falcone-staging/flows-execution-token', ...alphaNames)
+      .sort()
+    assert.deepEqual(integrations, expected)
+    assert.equal(objects.filter((object) => object.kind === 'ExternalSecret').length, 17 + alphaNames.length)
+    assertInvitationHmacExternalSecret(objects, 'in-falcone-staging', false)
+    const signer = named(objects, 'ExternalSecret', 'platform-function-invocation', 'in-falcone-staging')
+    assert.deepEqual(signer.spec.secretStoreRef,
+      { name: 'openbao-backend', kind: 'ClusterSecretStore' })
+    assert.equal(signer.spec.target.name, 'in-falcone-function-invocation')
+    assert.equal(signer.spec.target.creationPolicy, 'Orphan')
+    assert.equal(signer.spec.target.deletionPolicy, 'Retain')
+    assert.ok(!objects.some((object) => object.metadata?.namespace === 'external-secrets'))
+  })
+}
 
 // bbx-repair-staging-024 | fn-external-owner-semantic-diff | OpenSpec #### Scenario: External controller is reused
 test('semantic owner gate rejects cluster-scoped and namespaced external-owner create, update, or removal', () => {
@@ -718,7 +726,9 @@ test('executable OpenBao reconciliation omits static reviewer fields, rereads co
     captureProcess('role', role)
     if (role.result.status !== 0 || !/result=changed/.test(combined(role.result))) violations.push('security-token-field-drift-ignored')
     const roleWrite = role.calls.find((line) => /^write auth\/kubernetes\/role\/eso-role\b/.test(line)) ?? ''
-    if (!/token_policies=platform,functions,gateway,iam,function-invocation,flow-execution-token(?:\s|$)/.test(roleWrite)) violations.push('signer-policy-not-bound')
+    const expectedPolicies = 'platform,functions,gateway,iam,function-invocation,flow-execution-token'
+      + (alphaBootstrapEnabled ? ',alpha-workflow' : '')
+    if (!roleWrite.split(/\s+/).includes(`token_policies=${expectedPolicies}`)) violations.push('signer-policy-not-bound')
     if (!/token_no_default_policy=true(?:\s|$)/.test(roleWrite)) violations.push('default-policy-not-excluded')
     for (const field of ['token_max_ttl', 'token_explicit_max_ttl', 'token_period', 'token_num_uses', 'token_no_default_policy', 'token_type']) {
       if (!role.calls.some((line) => line.includes(`-field=${field}`))) violations.push(`role-field-not-normalized:${field}`)

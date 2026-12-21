@@ -1,4 +1,7 @@
 global:
+  # Non-production alpha credentials and workflow identities; never enable in production.
+  alphaBootstrap:
+    enabled: false
   keycloakIssuerBaseUrl: https://iam.dev.in-falcone.example.com
   keycloakJwksBaseUrl: "http://{{ .Release.Name }}-keycloak:8080"
   # Argo CD renders in install mode; true makes a GitOps render of an existing release use

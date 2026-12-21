@@ -24,6 +24,9 @@ spec:
       securityContext: {{- toYaml (merge (deepCopy .Values.openbao.jobPodSecurityContext) (dict "fsGroup" (.Values.openbao.jobPodSecurityContext.runAsUser | default 1000))) | nindent 8 }}
       containers:
         {{- include "openbao.functionInvocation.generator" . | nindent 8 }}
+        {{- if eq (include "openbao.alpha.enabled" .) "true" }}
+        {{- include "openbao.alpha.generator" . | nindent 8 }}
+        {{- end }}
         - name: function-invocation-seed
           image: {{ include "openbao.image" (dict "root" . "image" .Values.openbao.image) | quote }}
           imagePullPolicy: {{ .Values.openbao.image.pullPolicy }}
@@ -48,6 +51,9 @@ spec:
               # #976: publish only the ESO read policy, never seed token key material.
               bao policy write flow-execution-token /flow-token-policy/flow-execution-token.hcl >/dev/null
               {{- include "openbao.functionInvocation.seed" . | nindent 14 }}
+              {{- if eq (include "openbao.alpha.enabled" .) "true" }}
+              {{- include "openbao.alpha.seed" . | nindent 14 }}
+              {{- end }}
           volumeMounts:
             - name: tls
               mountPath: /openbao/tls
