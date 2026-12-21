@@ -1,4 +1,6 @@
 global:
+  alphaWorkflow:
+    idsConfigMap: in-falcone-alpha-proof-ids
   # Non-production alpha credentials and workflow identities; never enable in production.
   alphaBootstrap:
     enabled: false

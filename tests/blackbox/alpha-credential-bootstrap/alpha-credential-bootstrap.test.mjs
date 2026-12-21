@@ -7,7 +7,7 @@ import { render, run, repoRoot, umbrellaChart, assertSuccess } from '../fixtures
 
 const source = readFileSync(resolve(umbrellaChart, 'charts/openbao/templates/_alpha-bootstrap.tpl'), 'utf8');
 const seed = source.split('# Alpha bootstrap:')[1].split('{{- end }}')[0];
-const records = ['worker', 'invoke-route', 'pg-migration', 'pg-runtime', 'dispatcher'];
+const records = ['worker', 'facade', 'invoke-route', 'pg-migration', 'pg-runtime', 'dispatcher'];
 
 for (const mode of ['missing', 'existing', 'race', 'denied', 'incomplete', 'stale', 'failed']) {
   test(`alpha bootstrap preserves custody: ${mode}`, () => {
@@ -19,7 +19,7 @@ for (const mode of ['missing', 'existing', 'race', 'denied', 'incomplete', 'stal
 set -euo pipefail
 umask 077
 declare -A stored=() writes=()
-for record in worker invoke-route pg-migration pg-runtime dispatcher; do
+for record in worker facade invoke-route pg-migration pg-runtime dispatcher; do
   if [ "$MODE" = existing ] || [ "$MODE" = incomplete ]; then stored[$record]="$CANARY"; fi
 done
 bao() {
@@ -34,7 +34,7 @@ bao() {
   fi
   [ "$2" = put ] && [ "$3" = -cas=0 ] || return 1
   [ -z "\${stored[$record]:-}" ] || { echo overwrite >&2; return 1; }
-  if [ "$record" = worker ]; then
+  if [ "$record" = worker ] || [ "$record" = facade ]; then
     [[ "$*" = *'private-key=@'*'public-key=@'* ]] || return 1
   else [[ "$*" = *'value=@'* ]] || return 1; fi
   writes[$record]=$((\${writes[$record]:-0}+1))
@@ -42,7 +42,7 @@ bao() {
   [ "$MODE" != race ] || return 1
 }
 if [ "$MODE" = stale ]; then
-  for record in worker invoke-route pg-migration pg-runtime dispatcher; do
+  for record in worker facade invoke-route pg-migration pg-runtime dispatcher; do
     command touch "$ALPHA_TEST_DIR/$record.generate" "$ALPHA_TEST_DIR/$record.ready" "$ALPHA_TEST_DIR/$record.stored"
   done
 fi
@@ -58,7 +58,7 @@ touch() {
       const body = 'alpha_dir=' + seed.split('alpha_dir=')[1];
       const rewritten = body.replace('/function-invocation/alpha', directory);
       const check = `
-for record in worker invoke-route pg-migration pg-runtime dispatcher; do
+for record in worker facade invoke-route pg-migration pg-runtime dispatcher; do
   [ "\${stored[$record]}" = "$CANARY" ]
   if [ "$MODE" = existing ]; then [ "\${writes[$record]:-0}" = 0 ];
   else [ "\${writes[$record]}" = 1 ]; fi
@@ -73,7 +73,7 @@ done
       assert.equal((result.stdout + result.stderr).includes(canary), false);
       assert.doesNotMatch(result.stdout + result.stderr, /BEGIN .*KEY|overwrite/);
       const lines = (result.stdout + result.stderr).trim().split('\n');
-      assert.ok(lines.every(line => /^secret\/alpha\/workflow\/(worker|invoke-route|pg-migration|pg-runtime|dispatcher)( (incomplete|provisioning failed|generation failed))?$/.test(line)));
+      assert.ok(lines.every(line => /^secret\/alpha\/workflow\/(worker|facade|invoke-route|pg-migration|pg-runtime|dispatcher)( (incomplete|provisioning failed|generation failed))?$/.test(line)));
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });
 }
@@ -92,7 +92,7 @@ for (const mode of ['missing', 'existing', 'failure']) {
 set -euo pipefail
 declare -A stored=() writes=()
 if [ "$MODE" = existing ]; then
-  for record in worker invoke-route pg-migration pg-runtime dispatcher; do stored[$record]=retained; done
+  for record in worker facade invoke-route pg-migration pg-runtime dispatcher; do stored[$record]=retained; done
 fi
 openssl() {
   case "$1" in
@@ -121,7 +121,7 @@ bao() {
   for arg in "\${@:5}"; do
     file="\${arg#*=@}"
     # Byte count catches a trailing newline that command substitution trims.
-    if [ "$record" != worker ]; then
+    if [ "$record" != worker ] && [ "$record" != facade ]; then
       [ "$(wc -c < "$file")" -eq 64 ] || return 1
       value=$(cat "$file")
       [[ "$value" =~ ^[0-9a-f]{64}$ ]] || return 1
@@ -148,7 +148,7 @@ generator_pid=$!
 ` + body + `
 wait "$generator_pid"
 unset generator_pid
-for record in worker invoke-route pg-migration pg-runtime dispatcher; do
+for record in worker facade invoke-route pg-migration pg-runtime dispatcher; do
   [ "\${stored[$record]}" = retained ]
   if [ "$MODE" = existing ]; then
     [ "\${writes[$record]:-0}" = 0 ]
@@ -170,7 +170,7 @@ done
       } else assertSuccess(result, 'two real generator/seed handshakes');
       assert.doesNotMatch(result.stdout + result.stderr, /placeholder|0{64}|BEGIN .*KEY/);
       assert.ok((result.stdout + result.stderr).trim().split('\n').every(line =>
-        /^secret\/alpha\/workflow\/(worker|invoke-route|pg-migration|pg-runtime|dispatcher)( generation failed)?$/.test(line)));
+        /^secret\/alpha\/workflow\/(worker|facade|invoke-route|pg-migration|pg-runtime|dispatcher)( generation failed)?$/.test(line)));
       for (const record of records) {
         for (const property of ['value', 'private-key', 'public-key']) {
           assert.equal(run('test', ['!', '-e', resolve(directory, `${record}.${property}`)]).status, 0,
@@ -195,7 +195,7 @@ test('actual scalar generator emits 64 hex bytes without a newline', () => {
 test('worker OpenSSL commands produce a valid Ed25519 PEM pair through pipes', () => {
   // Use the generator's commands, replacing file IO with stdin/stdout. Key
   // material remains in process memory, including assertion failure messages.
-  const commands = source.split('if [ "$record" = worker ]; then')[1].split('        else')[0];
+  const commands = source.split('if [ "$record" = worker ] || [ "$record" = facade ]; then')[1].split('        else')[0];
   const privateCommand = commands.trim().split('\n')[0].trim().replace(' -out "$D/$record.private-key"', '');
   const publicCommand = commands.trim().split('\n')[1].trim()
     .replace(' -in "$D/$record.private-key"', '').replace(' -out "$D/$record.public-key"', '');
@@ -222,7 +222,7 @@ test('alpha staging render, production exclusion, secret references and script s
     const external = staging.objects.filter(o => o.kind === 'ExternalSecret' && o.metadata.name === `alpha-workflow-${record}`);
     assert.equal(external.length, 1);
     assert.equal(external[0].spec.target.name, `in-falcone-alpha-workflow-${record}`);
-    assert.deepEqual(external[0].spec.data.map(d => d.remoteRef.property), record === 'worker' ? ['private-key', 'public-key'] : ['value']);
+    assert.deepEqual(external[0].spec.data.map(d => d.remoteRef.property), ['worker', 'facade'].includes(record) ? ['private-key', 'public-key'] : ['value']);
   }
   const seedJob = staging.objects.find(o => o.kind === 'Job' && o.metadata.name === 'openbao-function-invocation-seed');
   assert.ok(seedJob);

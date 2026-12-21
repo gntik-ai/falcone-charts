@@ -1,0 +1,306 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { generateKeyPairSync, createPrivateKey } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { provisionRoles } from '../../../charts/in-falcone/files/alpha-workflow/roles.mjs';
+import { runMigration } from '../../../charts/in-falcone/files/alpha-workflow/migrate.mjs';
+import { runInNewContext } from 'node:vm';
+import test from 'node:test';
+import { render, run, assertSuccess, umbrellaChart, workloadPodSpecs, allContainers } from '../fixtures/blackbox.mjs';
+import { proofScope, configure, realmTrust } from '../../../charts/in-falcone/files/alpha-workflow/configure.mjs';
+import { refreshOnce, refresh } from '../../../charts/in-falcone/files/alpha-workflow/refresh.mjs';
+
+const files = resolve(umbrellaChart, 'files/alpha-workflow');
+const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
+const staging = render(umbrellaChart, args);
+const objects = staging.objects;
+const named = (kind, name) => objects.find(o => o.kind === kind && o.metadata.name === name);
+const deployment = role => named('Deployment', `falcone-bbx-alpha-workflow-${role}`);
+const pod = role => deployment(role).spec.template.spec;
+const wave = object => Number(object.metadata.annotations?.['argocd.argoproj.io/sync-wave'] ?? 0);
+const engineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:9e951e3fdb6f90ca2890f7ccdbd6297910639ee4c4969101964924f4e2a36a68';
+const workerImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:f035214c05eae8ec2d235f56374b46616a11d5996c0eab4ca773c2e070f664df';
+const migration = named('Job', 'in-falcone-alpha-workflow-migrate-fe5a3d77cac5');
+const settings = JSON.parse(named('ConfigMap', 'in-falcone-alpha-workflow-settings').data['identity.json']);
+const executor = objects.find(o => o.kind === 'Deployment' && o.spec.template.spec.containers.some(c => c.name === 'control-plane-executor'));
+
+test('alpha workloads use only the recorded digests, no hooks, HTTP readiness and migration first', () => {
+  const refs = allContainers(objects).filter(({container}) => container.image?.includes('/falcone-workflow-alpha-'));
+  assert.ok(refs.length >= 7);
+  for (const {container} of refs) assert.ok([engineImage, workerImage].includes(container.image), container.image);
+  for (const o of [migration, deployment('engine'), deployment('worker')]) {
+    assert.equal(o.metadata.annotations?.['helm.sh/hook'], undefined);
+    assert.equal(o.metadata.annotations?.['argocd.argoproj.io/hook'], undefined);
+    const spec = o.spec.template.spec;
+    assert.equal(spec.automountServiceAccountToken, false);
+    assert.equal(spec.securityContext.runAsNonRoot, true);
+    assert.equal(spec.securityContext.seccompProfile.type, 'RuntimeDefault');
+    for (const c of [...(spec.initContainers ?? []), ...spec.containers]) {
+      assert.equal(c.securityContext.readOnlyRootFilesystem, true);
+      assert.equal(c.securityContext.allowPrivilegeEscalation, false);
+      assert.deepEqual(c.securityContext.capabilities.drop, ['ALL']);
+    }
+  }
+  assert.ok(wave(migration) < wave(deployment('engine')));
+  assert.ok(wave(migration) < wave(deployment('worker')));
+  assert.deepEqual(pod('engine').containers[0].readinessProbe.httpGet, { path: '/readyz', port: 'health' });
+  assert.match(readFileSync(resolve(files, 'migrate.mjs'), 'utf8'), /launch\('node', \['dist\/alpha\/migrate-cli.js'\]/);
+  assert.equal(pod('engine').containers[0].env.find(e => e.name === 'FW_DB_RUNTIME_USER').value, 'alpha_workflow_runtime');
+  assert.equal(pod('worker').containers[0].env.find(e => e.name === 'FW_DB_RUNTIME_USER').value, 'alpha_workflow_runtime');
+});
+
+test('all mounted chart-owned dependencies precede alpha workloads and the executor', () => {
+  for (const {object, podSpec} of workloadPodSpecs(objects).filter(({object}) =>
+    [migration, executor, deployment('engine'), deployment('worker')].includes(object))) {
+    for (const volume of podSpec.volumes ?? []) {
+      const kind = volume.secret ? 'Secret' : volume.configMap ? 'ConfigMap' : null;
+      if (!kind) continue;
+      const name = volume.secret?.secretName ?? volume.configMap?.name;
+      const resource = objects.find(o => (o.kind === kind && o.metadata.name === name)
+        || (kind === 'Secret' && o.kind === 'ExternalSecret' && o.spec.target.name === name)
+        || (kind === 'Secret' && o.kind === 'Certificate' && o.spec.secretName === name));
+      // ids.json is owned by #121, existing cluster-managed credentials need no new wave.
+      if (resource) assert.ok(wave(resource) < wave(object), `${object.metadata.name}: ${kind}/${name}`);
+    }
+  }
+  const tls = pod('engine').containers.find(c => c.name === 'tls-terminator');
+  const scripts = tls.volumeMounts.find(m => m.mountPath === '/scripts');
+  assert.equal(pod('engine').volumes.find(v => v.name === scripts.name).configMap.name, 'in-falcone-alpha-workflow-relay');
+  const seed = named('Job', 'openbao-function-invocation-seed');
+  assert.equal(seed.metadata.annotations['argocd.argoproj.io/hook'], 'Sync');
+  for (const es of objects.filter(o => o.kind === 'ExternalSecret' && o.metadata.name.startsWith('alpha-workflow-'))) {
+    assert.ok(wave(seed) < wave(es));
+    assert.equal(es.metadata.annotations['helm.sh/hook'], undefined);
+  }
+});
+
+test('sync reserves wave 5 for the external proof seed after control-plane and executor', () => {
+  const controlPlane = objects.find(o => o.kind === 'Deployment'
+    && o.spec.template.spec.containers.some(c => c.name === 'control-plane'));
+  assert.ok(controlPlane);
+  assert.equal(wave(executor), 3, 'executor must not wait for migration health');
+  const seedWave = 5;
+  for (const prerequisite of [controlPlane, executor]) assert.ok(wave(prerequisite) < seedWave);
+  assert.equal(objects.some(o => wave(o) === seedWave), false, 'seed wave must be empty');
+  for (const role of ['engine', 'worker']) {
+    assert.ok(wave(deployment(role)) > seedWave);
+  }
+  // The only alpha Job is migration; #121 owns proof seed delivery.
+  assert.deepEqual(objects.filter(o => o.kind === 'Job'
+    && /alpha|proof/i.test(o.metadata.name)).map(o => o.metadata.name), [migration.metadata.name]);
+});
+
+test('private keys, database passwords and invoke-route mounts have separate consumers', () => {
+  const consumers = secret => workloadPodSpecs(objects).filter(({podSpec}) => (podSpec.volumes ?? []).some(v => v.secret?.secretName === secret));
+  assert.deepEqual(consumers('in-falcone-alpha-workflow-facade').map(x => x.object.metadata.name), [executor.metadata.name]);
+  assert.deepEqual(consumers('in-falcone-alpha-workflow-pg-migration').map(x => x.object.metadata.name), [migration.metadata.name]);
+  assert.deepEqual(consumers('in-falcone-alpha-workflow-invoke-route').map(x => x.object.metadata.name), [deployment('worker').metadata.name]);
+  assert.deepEqual(consumers('in-falcone-alpha-workflow-worker').map(x => x.object.metadata.name), [deployment('worker').metadata.name]);
+  const engineSecrets = pod('engine').volumes.flatMap(v => v.secret ? [v.secret.secretName] : []);
+  for (const identity of ['facade', 'worker']) {
+    assert.ok(engineSecrets.includes(`in-falcone-alpha-workflow-${identity}-public`));
+    const es = named('ExternalSecret', `alpha-workflow-${identity}-public`);
+    assert.deepEqual(es.spec.data.map(d => d.remoteRef.property), ['public-key']);
+  }
+  assert.equal(pod('worker').containers[0].volumeMounts.some(m => m.name === 'invoke-route'), false);
+  assert.equal(executor.spec.template.spec.volumes.some(v => v.secret?.secretName === 'in-falcone-function-invocation'), false);
+});
+
+test('production and flag-off renders exclude every workflow alpha addition', () => {
+  for (const values of [
+    ['-f', resolve(umbrellaChart, 'values/prod.yaml')],
+    [...args, '--set', 'global.environment=prod'],
+    [...args, '--set', 'global.alphaBootstrap.enabled=false'],
+  ]) {
+    const result = render(umbrellaChart, values);
+    assert.doesNotMatch(result.text, /FLOWS_NATIVE_|alpha-workflow-|alpha\/workflow\/(?:worker|facade)/);
+  }
+  // #119 adds no client registration; the pre-existing #118 payload is unchanged.
+  assert.doesNotMatch(named('ConfigMap', 'in-falcone-alpha-workflow-settings').data['refresh.mjs'], /admin\/realms|clientId.*create/);
+});
+
+test('ids ConfigMap is configurable, required only when enabled, and never created here', () => {
+  for (const name of ['in-falcone-alpha-proof-ids', 'custom-proof-ids']) {
+    const result = render(umbrellaChart, [...args, '--set', `global.alphaWorkflow.idsConfigMap=${name}`]);
+    for (const role of ['engine', 'worker']) {
+      const d = result.objects.find(o => o.kind === 'Deployment' && o.metadata.name.endsWith(`alpha-workflow-${role}`));
+      const spec = d.spec.template.spec;
+      const volume = spec.volumes.find(v => v.configMap?.name === name);
+      assert.ok(volume);
+      assert.equal(volume.configMap.optional, true);
+      const mounts = [...spec.initContainers, ...spec.containers]
+        .flatMap(c => c.volumeMounts ?? []).filter(m => m.name === volume.name);
+      assert.ok(mounts.length > 0);
+      for (const mount of mounts) {
+        assert.equal(mount.subPath, undefined);
+        assert.equal(mount.subPathExpr, undefined);
+      }
+      assert.equal(d.spec.template.spec.initContainers[0].name, 'wait-for-proof-ids');
+    }
+    assert.equal(result.objects.some(o => o.kind === 'ConfigMap' && o.metadata.name === name), false);
+  }
+  const invalid = run('helm', ['template', 'falcone', umbrellaChart, ...args, '--set-string', 'global.alphaWorkflow.idsConfigMap=']);
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stderr, /idsConfigMap must be non-empty/);
+  assertSuccess(run('helm', ['template', 'falcone', umbrellaChart, '--set-string', 'global.alphaWorkflow.idsConfigMap=']), 'empty ids name with flag off');
+});
+
+test('scope initialization waits for #2219 ids.json and renders exact engine and worker scopes', async () => {
+  const ids = {tenantId: 'tenant-from-seed', workspaceId: 'workspace-from-seed', flowsWorkspaceId: 'other', namedWorkspaceId: 'named', functions: {}, namedFunctionIds: {}, allowList: []};
+  assert.deepEqual(proofScope(ids), {tenantId: ids.tenantId, workspaceId: ids.workspaceId});
+  for (const invalid of [{}, {tenantId: 't'}, {tenantId: 't', workspaceId: ''}]) assert.throws(() => proofScope(invalid));
+  for (const role of ['engine', 'worker']) {
+    let attempts = 0, waits = 0, output;
+    await configure({ALPHA_ROLE: role}, {
+      read: async path => {
+        if (path === '/ids/ids.json') { if (attempts++ === 0) throw new Error('not created'); return JSON.stringify(ids); }
+        if (path === '/settings/identity.json') return JSON.stringify(settings);
+        assert.match(path, /^\/public\/(facade|worker)\/public-key$/); return 'public-only';
+      },
+      wait: async delay => { assert.equal(delay, 5000); waits++; },
+      write: async (path, data) => { assert.equal(path, `/config/${role}.json`); output = JSON.parse(data); },
+      trust: async () => ({issuer: 'realm-issuer', audience: 'realm-audience', keyId: 'active-rs256', verificationKey: 'realm-public'}),
+    });
+    assert.equal(waits, 1);
+    assert.deepEqual(output[role === 'engine' ? 'workerScope' : 'scope'], proofScope(ids));
+    if (role === 'engine') {
+      assert.deepEqual(output.facadeIdentity, {...settings.facadeIdentity, verificationKey: 'public-only'});
+      assert.equal(Object.hasOwn(output.workerIdentity, 'actorSubject'), false);
+    } else assert.equal(output.serviceCredentialTrust.audience, 'realm-audience');
+  }
+});
+
+test('realm trust matches the active RS256 key rather than a passive JWKS key', async () => {
+  const active = generateKeyPairSync('rsa', {modulusLength: 2048}).publicKey;
+  const passive = generateKeyPairSync('rsa', {modulusLength: 2048}).publicKey;
+  const pem = active.export({type: 'spki', format: 'pem'});
+  const env = {KEYCLOAK_ISSUER: 'https://realm/realms/in-falcone-platform', KEYCLOAK_JWKS_URL: 'http://keycloak:8080/realms/in-falcone-platform/protocol/openid-connect/certs', KEYCLOAK_AUDIENCE: 'audience-from-falcone'};
+  const issuer = 'http://keycloak:8080/realms/in-falcone-platform';
+  const fetchRealm = async url => ({ok: true, json: async () => url.endsWith('/.well-known/openid-configuration')
+    ? {issuer}
+    : url.endsWith('/certs')
+    ? {keys: [passive, active].map((key, i) => ({...key.export({format: 'jwk'}), kid: i ? 'active' : 'passive', alg: 'RS256', use: 'sig'}))}
+    : {public_key: pem.replace(/-----[^\n]+-----|\s/g, '')} });
+  const trust = await realmTrust(env, fetchRealm);
+  await assert.rejects(realmTrust(env, async url => url.endsWith('/.well-known/openid-configuration')
+    ? {ok: true, json: async () => ({})} : fetchRealm(url)), /REALM_NOT_READY/);
+  assert.deepEqual(trust, {issuer, audience: env.KEYCLOAK_AUDIENCE, keyId: 'active', verificationKey: pem});
+});
+
+test('refresher writes atomically with mode 0400 in Memory and retries without a readiness dependency', async () => {
+  const spec = pod('worker');
+  assert.equal(spec.volumes.find(v => v.name === 'invoke').emptyDir.medium, 'Memory');
+  const refresher = spec.containers.find(c => c.name === 'invoke-credential-refresher');
+  assert.equal(refresher.readinessProbe, undefined);
+  const worker = spec.containers.find(c => c.name === 'worker');
+  assert.equal(worker.env.find(e => e.name === 'FWA_INVOKE_SECRET_FILE').value, '/invoke/credential');
+  const issuer = 'http://keycloak:8080/realms/in-falcone-platform', audience = 'exact-audience';
+  const encode = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+  // Synthetic response held in process memory, never written by the test.
+  const accessToken = `${encode({alg:'RS256', kid:'active'})}.${encode({iss:issuer, aud:audience, exp:400})}.synthetic`;
+  const events = [];
+  const config = {scope: {workspaceId: 'seed-workspace'}, serviceCredentialTrust: {issuer, audience, keyId: 'active'}};
+  const dependencies = {
+    env: {KEYCLOAK_JWKS_URL: 'http://keycloak:8080/realms/in-falcone-platform/protocol/openid-connect/certs'}, now: () => 100000,
+    read: async path => path === '/config/worker.json' ? JSON.stringify(config) : 'synthetic-client-secret',
+    fetchImpl: async (url, request) => {
+      assert.equal(url, 'http://keycloak:8080/realms/in-falcone-platform/protocol/openid-connect/token');
+      assert.equal(request.body.get('client_id'), 'sa-alpha-proof-invoker-seed-workspace');
+      assert.equal(request.body.get('grant_type'), 'client_credentials');
+      assert.equal(request.body.get('client_secret'), 'synthetic-client-secret');
+      return {ok: true, json: async () => ({access_token: accessToken, expires_in: 300})};
+    },
+    remove: async path => events.push(['remove',path]),
+    write: async (path, value, options) => { assert.equal(value, accessToken); events.push(['write',path, options]); },
+    move: async (...paths) => events.push(['rename',...paths]),
+  };
+  assert.equal(await refreshOnce(dependencies), 210000);
+  assert.deepEqual(events, [['remove','/invoke/credential.next'], ['write','/invoke/credential.next', {mode:0o400,flag:'wx'}], ['rename','/invoke/credential.next','/invoke/credential']]);
+  await assert.rejects(refreshOnce({...dependencies, fetchImpl: async () => ({ok: false})}), /RETRY/);
+  await assert.rejects(refreshOnce({...dependencies, read: async path => path === '/config/worker.json'
+    ? JSON.stringify({...config, serviceCredentialTrust: {...config.serviceCredentialTrust, issuer: 'https://iam/realms/in-falcone-platform'}})
+    : dependencies.read(path)}), /RETRY/);
+  let retries = 0;
+  await assert.rejects(refresh({once: async () => { retries++; throw new Error('client not seeded'); }, wait: async ms => { assert.equal(ms,5000); if(retries === 2) throw new Error('test complete'); }}), /test complete/);
+  assert.equal(retries,2);
+  assert.doesNotMatch(readFileSync(resolve(files, 'refresh.mjs'), 'utf8'), /console\.|process\.stdout|process\.stderr/);
+  const policy = named('NetworkPolicy','falcone-bbx-alpha-workflow-worker');
+  assert.ok(policy.spec.egress.some(rule => rule.to?.some(peer => peer.podSelector?.matchLabels?.['app.kubernetes.io/name'] === 'keycloak') && rule.ports.some(p => p.port === 8080)));
+});
+
+test('executor initializes the ef98c61 adapter from rendered FLOWS_NATIVE values', () => {
+  const env = Object.fromEntries(executor.spec.template.spec.containers.find(c => c.name === 'control-plane-executor').env.filter(e => e.name.startsWith('FLOWS_NATIVE_')).map(e => [e.name,e.value]));
+  for (const [field,suffix] of [['issuer','ISSUER'],['audience','AUDIENCE'],['caller','CALLER'],['keyId','KEY_ID']]) assert.equal(env[`FLOWS_NATIVE_${suffix}`],settings.facadeIdentity[field]);
+  assert.equal(env.FLOWS_NATIVE_ALPHA, 'true');
+  assert.deepEqual(JSON.parse(env.FLOWS_NATIVE_PLANS), []);
+  assert.equal(new URL(env.FLOWS_NATIVE_URL).protocol, 'https:');
+  const key = generateKeyPairSync('ed25519').privateKey;
+  let initialized = false;
+  const source = readFileSync(new URL('./workflow-backend-from-env.fixture.mjs', import.meta.url), 'utf8').replaceAll('export function ', 'function ');
+  const factory = runInNewContext(source + '\nworkflowBackendFromEnv', {
+    createBackendLocator: () => ({ensureSchema(){}}),
+    createNativeRunStore: () => new Map(),
+    createFlowStore: () => ({}),
+    createNativeCohort: () => ({resolve(){},ensureSchema(){}}),
+    createWorkflowBackend: ({native,nativeAlpha}) => {
+      assert.equal(typeof native.start, 'function');
+      assert.equal(typeof native.get, 'function');
+      assert.equal(typeof native.acceptDefinition, 'function');
+      assert.equal(nativeAlpha, true); initialized = true; return {};
+    },
+    createPrivateKey, URL,
+    fetch: () => { throw new Error('initialization must not make a network request'); },
+    readFileSync: path => { assert.equal(path,env.FLOWS_NATIVE_PRIVATE_KEY_FILE); return key.export({type:'pkcs8',format:'pem'}); },
+
+  });
+  const backend = factory(env);
+  assert.equal(initialized,true);
+  assert.equal(typeof backend.ensureSchema,'function');
+  const ca = executor.spec.template.spec.initContainers.find(c => c.name === 'alpha-workflow-ca');
+  // Parse the rendered JS, catching YAML escape mistakes before deployment.
+  assert.doesNotThrow(() => new Function('require',ca.args[0]));
+});
+
+
+test('roles init converges separate unprivileged roles and the runtime receives no DDL', async () => {
+  for (const existing of [false, true]) {
+    const queries = [], connections = [];
+    class Client {
+      constructor(options) { connections.push(options); }
+      async connect() {}
+      async end() {}
+      async query(sql, params) { queries.push({sql, params}); return {rowCount: Number(existing)}; }
+    }
+    await provisionRoles({Client, host: 'falcone-postgresql', read: async path => path.includes('POSTGRESQL') ? 'synthetic-admin' : path.includes('migration') ? 'synthetic-migration' : 'synthetic-runtime'});
+    assert.deepEqual(connections.map(c => c.database), ['postgres','falcone_workflow_alpha']);
+    assert.ok(connections.every(c => c.host === 'falcone-postgresql' && c.user === 'postgres'));
+    for (const role of ['migration','runtime']) {
+      assert.ok(queries.some(q => q.sql.startsWith(`ALTER ROLE alpha_workflow_${role} LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB`)));
+      assert.equal(queries.some(q => q.sql === `CREATE ROLE alpha_workflow_${role}`), !existing);
+    }
+    assert.equal(queries.some(q => q.sql === 'CREATE DATABASE falcone_workflow_alpha OWNER alpha_workflow_migration'), !existing);
+    assert.ok(queries.some(q => q.sql === 'GRANT CONNECT ON DATABASE falcone_workflow_alpha TO alpha_workflow_runtime'));
+    assert.ok(queries.some(q => q.sql === 'REVOKE CREATE ON SCHEMA public FROM PUBLIC'));
+    assert.ok(queries.some(q => q.sql === 'ALTER SCHEMA public OWNER TO alpha_workflow_migration'));
+    assert.equal(queries.some(q => /GRANT .*CREATE.*alpha_workflow_runtime/.test(q.sql)), false);
+  }
+  class FailingClient { async connect() { throw new Error('database connection detail must not escape'); } async end() {} }
+  await assert.rejects(provisionRoles({Client: FailingClient, read: async () => 'synthetic'}), {message: 'ALPHA_ROLES_FAILED'});
+});
+
+test('migration launches the pinned entry point with its own role and propagates completion', async () => {
+  const child = new EventEmitter();
+  const promise = runMigration({env: {ALPHA_DATABASE_URL: 'postgres://falcone-postgresql:5432/falcone_workflow_alpha'},
+    read: async path => { assert.equal(path, '/migration/value'); return 'synthetic-migration'; },
+    launch: (command, args, options) => {
+      assert.equal(command, 'node'); assert.deepEqual(args,['dist/alpha/migrate-cli.js']);
+      const url = new URL(options.env.FWA_MIGRATION_URL);
+      assert.equal(url.username,'alpha_workflow_migration'); assert.equal(url.password,'synthetic-migration');
+      assert.equal(options.env.FWA_RUNTIME_ROLE,'alpha_workflow_runtime');
+      queueMicrotask(() => child.emit('exit',0)); return child;
+    },
+  });
+  assert.equal(await promise,0);
+  await assert.rejects(runMigration({read: async () => { throw new Error('sensitive input'); }}), {message:'ALPHA_MIGRATION_FAILED'});
+});

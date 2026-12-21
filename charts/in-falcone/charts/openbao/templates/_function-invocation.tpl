@@ -7,7 +7,7 @@ path "secret/data/{{ (.Values.global.functionInvocation | default dict).remoteKe
 
 {{- define "openbao.policy.alpha" -}}
 {{- if eq (include "openbao.alpha.enabled" .) "true" }}
-{{ range $record := list "worker" "invoke-route" "pg-migration" "pg-runtime" "dispatcher" }}
+{{ range $record := list "worker" "facade" "invoke-route" "pg-migration" "pg-runtime" "dispatcher" }}
 path "secret/data/alpha/workflow/{{ $record }}" {
   capabilities = ["read"]
 }

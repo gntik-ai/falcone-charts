@@ -1,5 +1,5 @@
 {{- if eq (include "openbao.alpha.enabled" .) "true" }}
-{{- range $record := list "worker" "invoke-route" "pg-migration" "pg-runtime" "dispatcher" }}
+{{- range $record := list "worker" "facade" "invoke-route" "pg-migration" "pg-runtime" "dispatcher" }}
 ---
 apiVersion: external-secrets.io/v1beta1
 kind: ExternalSecret
@@ -7,8 +7,7 @@ metadata:
   name: alpha-workflow-{{ $record }}
   namespace: {{ $.Release.Namespace }}
   annotations:
-    helm.sh/hook: post-install,post-upgrade
-    helm.sh/hook-weight: "5"
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   refreshInterval: {{ $.Values.eso.refreshInterval | default "1h" | quote }}
   secretStoreRef: { name: openbao-backend, kind: ClusterSecretStore }
@@ -18,12 +17,37 @@ spec:
     deletionPolicy: Retain
   data:
     {{- $properties := list "value" }}
-    {{- if eq $record "worker" }}{{- $properties = list "private-key" "public-key" }}{{- end }}
+    {{- if has $record (list "worker" "facade") }}{{- $properties = list "private-key" "public-key" }}{{- end }}
     {{- range $property := $properties }}
     - secretKey: {{ $property }}
       remoteRef:
         key: alpha/workflow/{{ $record }}
         property: {{ $property }}
     {{- end }}
+{{- end }}
+{{- end }}
+
+{{- if eq (include "openbao.alpha.enabled" .) "true" }}
+{{- range $record := list "worker" "facade" }}
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: alpha-workflow-{{ $record }}-public
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  refreshInterval: {{ $.Values.eso.refreshInterval | default "1h" | quote }}
+  secretStoreRef: { name: openbao-backend, kind: ClusterSecretStore }
+  target:
+    name: in-falcone-alpha-workflow-{{ $record }}-public
+    creationPolicy: Orphan
+    deletionPolicy: Retain
+  data:
+    - secretKey: public-key
+      remoteRef:
+        key: alpha/workflow/{{ $record }}
+        property: public-key
 {{- end }}
 {{- end }}

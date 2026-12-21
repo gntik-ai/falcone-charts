@@ -1,6 +1,7 @@
 {{- define "component-wrapper.workload" -}}
 {{- $workloadKind := .Values.wrapper.workload.kind | default "Deployment" -}}
 {{- $isLlmExecutor := eq (.Values.wrapper.componentId | default "") "control-plane-executor" -}}
+{{- $alphaWorkflow := and $isLlmExecutor (dig "enabled" false (.Values.global.alphaBootstrap | default dict)) (not (has .Values.global.environment (list "prod" "production"))) -}}
 {{- $isJwtConsumer := has (.Values.wrapper.componentId | default "") (list "control-plane" "control-plane-executor") -}}
 {{- $jwtNames := include "component-wrapper.jwtEnvNames" . | fromJsonArray -}}
 {{- $llmProfiles := .Values.llmIdentityProfiles | default dict -}}
@@ -147,6 +148,9 @@
   {{- end -}}
 {{- end -}}
 {{- $workloadAnnotations := dict -}}
+{{- if $alphaWorkflow -}}
+  {{- $_ := set $workloadAnnotations "argocd.argoproj.io/sync-wave" "3" -}}
+{{- end -}}
 {{- $build := default (dict) .Values.global.openshiftBuild -}}
 {{- if and $build.enabled (has (.Values.wrapper.componentId | default "") (list "control-plane" "control-plane-executor" "web-console" "workflow-worker")) -}}
   {{- $stream := printf "in-falcone-%s" .Values.wrapper.componentId -}}
@@ -224,8 +228,34 @@ spec:
       securityContext:
         {{- toYaml $podSecurityContext | nindent 8 }}
       {{- end }}
-      {{- if or $isControlPlane (eq (.Values.wrapper.componentId | default "") "workflow-worker") (and .Values.persistence.enabled .Values.volumePermissions.enabled) (gt (len .Values.initContainers) 0) }}
+      {{- if or $alphaWorkflow $isControlPlane (eq (.Values.wrapper.componentId | default "") "workflow-worker") (and .Values.persistence.enabled .Values.volumePermissions.enabled) (gt (len .Values.initContainers) 0) }}
       initContainers:
+        {{- if $alphaWorkflow }}
+        - name: alpha-workflow-ca
+          image: {{ include "component-wrapper.image" . | quote }}
+          command: [node, -e]
+          args:
+            - |
+              const fs = require('node:fs');
+              const paths = ['/alpha-tls/tls.crt', '/openbao/tls/ca.crt'];
+              {{- if $tsCa }}
+              paths.push({{ printf "%s/ca.crt" ($ts.caMountPath | default "/etc/falcone/tls") | toJson }});
+              {{- end }}
+              fs.writeFileSync('/alpha-ca/ca.pem', paths.map(p => fs.readFileSync(p, 'utf8')).join('\n'));
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: alpha-workflow-tls, mountPath: /alpha-tls, readOnly: true}
+            - {name: alpha-workflow-ca, mountPath: /alpha-ca}
+            - {name: openbao-ca, mountPath: /openbao/tls, readOnly: true}
+            {{- if $tsCa }}
+            - name: falcone-transport-ca
+              mountPath: {{ $ts.caMountPath | default "/etc/falcone/tls" }}
+              readOnly: true
+            {{- end }}
+        {{- end }}
         {{- if eq (.Values.wrapper.componentId | default "") "workflow-worker" }}
         - name: wait-for-temporal-bootstrap
           image: {{ include "component-wrapper.renderImage" (dict "Values" .Values "image" $temporalAdminToolsImage "name" "temporal bootstrap readiness gate" "Release" .Release) | quote }}
@@ -367,8 +397,20 @@ spec:
           ports:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- if or .Values.env (gt (len $tsEnv) 0) $isControlPlane $isFunctionSigner $knativeRuntimeConsumer $isFlowTokenConsumer $largeTasksEnabled $hasLlmProfiles }}
+          {{- if or $alphaWorkflow .Values.env (gt (len $tsEnv) 0) $isControlPlane $isFunctionSigner $knativeRuntimeConsumer $isFlowTokenConsumer $largeTasksEnabled $hasLlmProfiles }}
           env:
+            {{- if $alphaWorkflow }}
+            {{- $identity := include "in-falcone.alphaWorkflow.identity" . | fromJson }}
+            - {name: FLOWS_NATIVE_ALPHA, value: "true"}
+            - {name: FLOWS_NATIVE_URL, value: "https://{{ .Release.Name }}-alpha-workflow-engine.{{ .Release.Namespace }}.svc:8443"}
+            - {name: FLOWS_NATIVE_ISSUER, value: {{ $identity.issuer | quote }}}
+            - {name: FLOWS_NATIVE_AUDIENCE, value: {{ $identity.audience | quote }}}
+            - {name: FLOWS_NATIVE_CALLER, value: {{ $identity.caller | quote }}}
+            - {name: FLOWS_NATIVE_KEY_ID, value: {{ $identity.keyId | quote }}}
+            - {name: FLOWS_NATIVE_PRIVATE_KEY_FILE, value: /var/run/falcone/alpha-facade/private-key}
+            - {name: FLOWS_NATIVE_PLANS, value: "[]"}
+            - {name: NODE_EXTRA_CA_CERTS, value: /var/run/falcone/alpha-ca/ca.pem}
+            {{- end }}
             {{- if $hasLlmProfiles }}
             - name: LLM_IDENTITY_PROFILES
               value: {{ toJson $llmProfiles | quote }}
@@ -470,7 +512,7 @@ spec:
             {{- end }}
             {{- end }}
             {{- range (.Values.env | default list) }}
-            {{- if not (and $isJwtConsumer (has .name $jwtNames)) }}
+            {{- if not (or (and $isJwtConsumer (has .name $jwtNames)) (and $alphaWorkflow (eq .name "NODE_EXTRA_CA_CERTS"))) }}
             {{- tpl (toYaml (list .)) $ | nindent 12 }}
             {{- end }}
             {{- end }}
@@ -480,8 +522,10 @@ spec:
             - name: KNATIVE_RUNTIME_STATUS_FILE
               value: "/var/run/falcone/knative/status.json"
             {{- end }}
-            {{- with $tsEnv }}
-            {{- toYaml . | nindent 12 }}
+            {{- range $tsEnv }}
+            {{- if not (and $alphaWorkflow (eq .name "NODE_EXTRA_CA_CERTS")) }}
+            {{- toYaml (list .) | nindent 12 }}
+            {{- end }}
             {{- end }}
           {{- end }}
           {{- if or (gt (len .Values.envFromSecrets) 0) (gt (len .Values.envFromConfigMaps) 0) (and .Values.config.inline (gt (len .Values.config.inline) 0)) }}
@@ -503,8 +547,12 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- if or .Values.persistence.enabled (gt (len .Values.extraVolumeMounts) 0) $tsCa $knativeRuntimeConsumer $isFunctionSigner $llmTokenEnabled }}
+          {{- if or $alphaWorkflow .Values.persistence.enabled (gt (len .Values.extraVolumeMounts) 0) $tsCa $knativeRuntimeConsumer $isFunctionSigner $llmTokenEnabled }}
           volumeMounts:
+            {{- if $alphaWorkflow }}
+            - {name: alpha-workflow-facade, mountPath: /var/run/falcone/alpha-facade, readOnly: true}
+            - {name: alpha-workflow-ca, mountPath: /var/run/falcone/alpha-ca, readOnly: true}
+            {{- end }}
             {{- if $llmTokenEnabled }}
             - name: llm-identity-token
               mountPath: /var/run/secrets/falcone/llm-identity
@@ -671,8 +719,20 @@ spec:
       {{- with .Values.terminationGracePeriodSeconds }}
       terminationGracePeriodSeconds: {{ . }}
       {{- end }}
-      {{- if or $isControlPlane .Values.persistence.enabled (gt (len .Values.extraVolumes) 0) $tsCa $knativeRuntimeConsumer $isFunctionSigner $llmTokenEnabled }}
+      {{- if or $alphaWorkflow $isControlPlane .Values.persistence.enabled (gt (len .Values.extraVolumes) 0) $tsCa $knativeRuntimeConsumer $isFunctionSigner $llmTokenEnabled }}
       volumes:
+        {{- if $alphaWorkflow }}
+        - name: alpha-workflow-facade
+          secret:
+            secretName: in-falcone-alpha-workflow-facade
+            defaultMode: 0440
+            items: [{key: private-key, path: private-key}]
+        - name: alpha-workflow-tls
+          secret:
+            secretName: in-falcone-alpha-workflow-engine-tls
+            items: [{key: tls.crt, path: tls.crt}]
+        - {name: alpha-workflow-ca, emptyDir: {}}
+        {{- end }}
         {{- if $llmTokenEnabled }}
         - name: llm-identity-token
           projected:
