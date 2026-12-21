@@ -303,6 +303,11 @@
         "webhookDatabase"
       ],
       "properties": {
+        "alphaWorkflow": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "idsConfigMap": { "type": "string" } }
+        },
         "alphaBootstrap": {
           "type": "object",
           "additionalProperties": false,

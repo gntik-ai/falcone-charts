@@ -546,7 +546,7 @@ for (const alphaEnabled of [alphaBootstrapEnabled, !alphaBootstrapEnabled]) {
       .map((object) => `${object.kind}/${object.metadata?.namespace ?? 'in-falcone-staging'}/${object.metadata?.name}`)
       .sort()
     const alphaNames = alphaEnabled
-      ? ['dispatcher', 'invoke-route', 'pg-migration', 'pg-runtime', 'worker']
+      ? ['dispatcher', 'facade', 'facade-public', 'invoke-route', 'pg-migration', 'pg-runtime', 'worker', 'worker-public']
         .map((name) => `ExternalSecret/in-falcone-staging/alpha-workflow-${name}`)
       : []
     const expected = fixture.falconeIntegrationResources

@@ -34,7 +34,7 @@ const repairTool = resolve(umbrellaChart, 'migrations/revision-20-repair.sh')
 const recoveryTool = resolve(umbrellaChart, 'migrations/revision-20-forward-recovery.sh')
 const stagingValues = resolve(umbrellaChart, 'values/staging.yaml')
 const alphaExternalSecretNames = readYaml(stagingValues).global?.alphaBootstrap?.enabled
-  ? ['dispatcher', 'invoke-route', 'pg-migration', 'pg-runtime', 'worker']
+  ? ['dispatcher', 'facade', 'facade-public', 'invoke-route', 'pg-migration', 'pg-runtime', 'worker', 'worker-public']
     .map((name) => `alpha-workflow-${name}`)
   : []
 const externalSecretsFixture = resolve(fixtureRoot, 'external-secrets-ready.json')

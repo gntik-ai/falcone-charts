@@ -1,0 +1,271 @@
+{{- if eq (include "openbao.alpha.enabled" .) "true" }}
+{{- $workflow := .Values.global.alphaWorkflow | default dict -}}
+{{- $ids := required "global.alphaWorkflow.idsConfigMap must be non-empty when alpha is enabled" ($workflow.idsConfigMap | default "" | trim) -}}
+{{- $identity := include "in-falcone.alphaWorkflow.identity" . | fromJson -}}
+{{- $workerIdentity := dict "issuer" $identity.issuer "audience" $identity.audience "caller" "alpha-workflow-worker" "keyId" "alpha-workflow-worker-v1" "actorSubject" "alpha-workflow-worker" -}}
+{{- $engineOrigin := printf "http://%s-alpha-workflow-engine:8080" .Release.Name -}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: in-falcone-alpha-workflow-settings
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+data:
+  identity.json: {{ dict "facadeIdentity" $identity "workerIdentity" $workerIdentity "engineOrigin" $engineOrigin "falconeOrigin" (printf "http://%s-control-plane:8080" .Release.Name) "invokeRouteSecret" (dict "name" "in-falcone-alpha-workflow-invoke-route" "key" "value") | toJson | quote }}
+  configure.mjs: |
+{{ .Files.Get "files/alpha-workflow/configure.mjs" | indent 4 }}
+  refresh.mjs: |
+{{ .Files.Get "files/alpha-workflow/refresh.mjs" | indent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: in-falcone-alpha-workflow-roles-render
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+data:
+  roles.mjs: |
+{{ .Files.Get "files/alpha-workflow/roles.mjs" | indent 4 }}
+  migrate.mjs: |
+{{ .Files.Get "files/alpha-workflow/migrate.mjs" | indent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: in-falcone-alpha-workflow-relay
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+data:
+  tls-terminator.mjs: |
+{{ .Files.Get "files/alpha-workflow/tls-terminator.mjs" | indent 4 }}
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: in-falcone-alpha-workflow-selfsigned
+  annotations: {argocd.argoproj.io/sync-wave: "1"}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: in-falcone-alpha-workflow-engine-tls
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  secretName: in-falcone-alpha-workflow-engine-tls
+  dnsNames:
+    - {{ .Release.Name }}-alpha-workflow-engine
+    - {{ .Release.Name }}-alpha-workflow-engine.{{ .Release.Namespace }}.svc
+  issuerRef: {name: in-falcone-alpha-workflow-selfsigned, kind: Issuer}
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: in-falcone-alpha-workflow-migrate-fe5a3d77cac5
+  annotations: {argocd.argoproj.io/sync-wave: "3"}
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels: {workflow.falcone.io/alpha: "true", workflow.falcone.io/role: migration}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "in-falcone.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+        {{- if not .Values.global.podSecurity.openshiftRestricted }}
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        {{- end }}
+      initContainers:
+        - name: postgres-roles
+          image: {{ include "in-falcone.alphaWorkflow.engineImage" . }}
+          command: [node, /scripts/roles.mjs]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
+          env:
+            - {name: PGHOST, value: "{{ .Release.Name }}-postgresql"}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: postgres, mountPath: /postgres, readOnly: true}
+            - {name: migration, mountPath: /migration, readOnly: true}
+            - {name: runtime, mountPath: /runtime, readOnly: true}
+      containers:
+        - name: migrate
+          image: {{ include "in-falcone.alphaWorkflow.engineImage" . }}
+          command: [node, /scripts/migrate.mjs]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
+          env:
+            - {name: ALPHA_DATABASE_URL, value: "postgres://{{ .Release.Name }}-postgresql:5432/falcone_workflow_alpha"}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: migration, mountPath: /migration, readOnly: true}
+      volumes:
+        - name: scripts
+          configMap: {name: in-falcone-alpha-workflow-roles-render}
+        - name: postgres
+          secret:
+            secretName: in-falcone-postgresql
+            defaultMode: 0440
+            items: [{key: POSTGRESQL_POSTGRES_PASSWORD, path: POSTGRESQL_POSTGRES_PASSWORD}]
+        - name: migration
+          secret: {secretName: in-falcone-alpha-workflow-pg-migration, defaultMode: 0440}
+        - name: runtime
+          secret: {secretName: in-falcone-alpha-workflow-pg-runtime, defaultMode: 0440}
+{{- range $role := list "engine" "worker" }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $.Release.Name }}-alpha-workflow-{{ $role }}
+  annotations: {argocd.argoproj.io/sync-wave: "6"}
+  labels: {workflow.falcone.io/alpha: "true"}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {workflow.falcone.io/alpha: "true", workflow.falcone.io/role: {{ $role }}}
+  template:
+    metadata:
+      labels: {workflow.falcone.io/alpha: "true", workflow.falcone.io/role: {{ $role }}}
+      annotations:
+        checksum/alpha-settings: {{ printf "%s%s%s%s" ($.Files.Get "files/alpha-workflow/configure.mjs") ($.Files.Get "files/alpha-workflow/refresh.mjs") (toJson $identity) (toJson $workerIdentity) | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "in-falcone.imagePullSecrets" $ | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+        {{- if not $.Values.global.podSecurity.openshiftRestricted }}
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        {{- end }}
+      initContainers:
+        - name: wait-for-proof-ids
+          image: {{ include "in-falcone.alphaWorkflow.engineImage" $ }}
+          command: [node, /settings/configure.mjs]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          env:
+            - {name: ALPHA_ROLE, value: {{ $role }}}
+            {{- include "in-falcone.alphaWorkflow.jwtEnv" $ | nindent 12 }}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: ids, mountPath: /ids, readOnly: true}
+            - {name: config, mountPath: /config}
+            {{- if eq $role "engine" }}
+            - {name: facade-public, mountPath: /public/facade, readOnly: true}
+            - {name: worker-public, mountPath: /public/worker, readOnly: true}
+            {{- end }}
+      containers:
+        - name: {{ $role }}
+          image: {{ include (printf "in-falcone.alphaWorkflow.%sImage" $role) $ }}
+          command: [node, {{ ternary "dist/alpha/host.js" "dist/alpha-host.js" (eq $role "engine") }}]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          env:
+            - {name: FW_HEALTH_PORT, value: {{ ternary "8080" "8081" (eq $role "engine") | quote }}}
+            - {name: FW_DB_RUNTIME_URL, value: "postgres://{{ $.Release.Name }}-postgresql:5432/falcone_workflow_alpha"}
+            - {name: FW_DB_RUNTIME_USER, value: alpha_workflow_runtime}
+            - {name: FW_DB_RUNTIME_PASSWORD_FILE, value: /var/run/secrets/falcone-workflow/db/value}
+            {{- if eq $role "engine" }}
+            - {name: FW_ROLE, value: engine}
+            - {name: FW_CONFIG_VERSION, value: "1"}
+            - {name: FW_DB_BUDGET_TOTAL, value: "14"}
+            - {name: FW_KAFKA_BROKERS, value: "unused-in-alpha.invalid:9092"}
+            - {name: FWA_ENGINE_CONFIG_FILE, value: /config/engine.json}
+            {{- else }}
+            - {name: FW_ALPHA_FUNCTIONS_INVOKE, value: "true"}
+            - {name: FWA_WORKER_CONFIG_FILE, value: /config/worker.json}
+            - {name: FWA_WORKER_SIGNING_KEY_FILE, value: /worker-signing/private-key}
+            - {name: FWA_INVOKE_SECRET_FILE, value: /invoke/credential}
+            {{- end }}
+          ports:
+            - {name: health, containerPort: {{ ternary 8080 8081 (eq $role "engine") }}}
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+          livenessProbe:
+            httpGet: {path: /livez, port: health}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: runtime, mountPath: /var/run/secrets/falcone-workflow/db, readOnly: true}
+            {{- if eq $role "worker" }}
+            - {name: worker-signing, mountPath: /worker-signing, readOnly: true}
+            - {name: invoke, mountPath: /invoke, readOnly: true}
+            {{- end }}
+        {{- if eq $role "engine" }}
+        - name: tls-terminator
+          image: {{ include "in-falcone.alphaWorkflow.engineImage" $ }}
+          command: [node, /scripts/tls-terminator.mjs]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          ports: [{name: tls, containerPort: 8443}]
+          volumeMounts:
+            - {name: relay, mountPath: /scripts, readOnly: true}
+            - {name: tls, mountPath: /tls, readOnly: true}
+        {{- else }}
+        - name: invoke-credential-refresher
+          image: {{ include "in-falcone.alphaWorkflow.workerImage" $ }}
+          command: [node, /settings/refresh.mjs]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          env:
+            - name: KEYCLOAK_JWKS_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $.Release.Name }}-executor-jwt-config
+                  key: KEYCLOAK_JWKS_URL
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: invoke-route, mountPath: /invoke-route, readOnly: true}
+            - {name: invoke, mountPath: /invoke}
+        {{- end }}
+      volumes:
+        - name: settings
+          configMap: {name: in-falcone-alpha-workflow-settings}
+        - name: ids
+          configMap:
+            name: {{ $ids | quote }}
+            optional: true
+            items: [{key: ids.json, path: ids.json}]
+        - {name: config, emptyDir: {}}
+        - name: runtime
+          secret: {secretName: in-falcone-alpha-workflow-pg-runtime, defaultMode: 0440}
+        {{- if eq $role "engine" }}
+        - name: facade-public
+          secret: {secretName: in-falcone-alpha-workflow-facade-public, defaultMode: 0444}
+        - name: worker-public
+          secret: {secretName: in-falcone-alpha-workflow-worker-public, defaultMode: 0444}
+        - name: relay
+          configMap: {name: in-falcone-alpha-workflow-relay}
+        - name: tls
+          secret: {secretName: in-falcone-alpha-workflow-engine-tls, defaultMode: 0440}
+        {{- else }}
+        - name: worker-signing
+          secret:
+            secretName: in-falcone-alpha-workflow-worker
+            defaultMode: 0440
+            items: [{key: private-key, path: private-key}]
+        - name: invoke-route
+          secret: {secretName: in-falcone-alpha-workflow-invoke-route, defaultMode: 0440}
+        - name: invoke
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        {{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-alpha-workflow-engine
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  selector: {workflow.falcone.io/alpha: "true", workflow.falcone.io/role: engine}
+  ports:
+    - {name: http, port: 8080, targetPort: 8080}
+    - {name: tls, port: 8443, targetPort: 8443}
+{{- end }}
