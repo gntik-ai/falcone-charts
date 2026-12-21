@@ -20,6 +20,7 @@ import { assertInvitationHmacExternalSecret } from '../fixtures/invitation-hmac-
 import {
   assertSuccess,
   combined,
+  readYaml,
   repoRoot,
   run,
   umbrellaChart,
@@ -32,6 +33,10 @@ const baseFakeBin = resolve(fixtureRoot, 'fake-bin')
 const repairTool = resolve(umbrellaChart, 'migrations/revision-20-repair.sh')
 const recoveryTool = resolve(umbrellaChart, 'migrations/revision-20-forward-recovery.sh')
 const stagingValues = resolve(umbrellaChart, 'values/staging.yaml')
+const alphaExternalSecretNames = readYaml(stagingValues).global?.alphaBootstrap?.enabled
+  ? ['dispatcher', 'invoke-route', 'pg-migration', 'pg-runtime', 'worker']
+    .map((name) => `alpha-workflow-${name}`)
+  : []
 const externalSecretsFixture = resolve(fixtureRoot, 'external-secrets-ready.json')
 const revision20Manifest = resolve(fixtureRoot, 'revision-20-ownership-manifest.json')
 const backupTemplate = resolve(fixtureRoot, 'backup-attestation.template.json')
@@ -91,8 +96,10 @@ function renderedExternalSecrets() {
   // #972, #975 and #976 add integrations to the upgrade, not to the revision-20 live
   // inventory. Assert the complete new render before reconstructing that exact
   // historical inventory; adoption must still reject any extra live identity.
+  // Alpha resources are also newly created by Helm, never adopted.
   assert.deepEqual(items.map((item) => item.metadata.name),
-    [...exactNames, 'platform-function-invocation', 'iam-invitation-email-hmac', 'flows-execution-token'].sort())
+    [...exactNames, 'platform-function-invocation', 'iam-invitation-email-hmac',
+      'flows-execution-token', ...alphaExternalSecretNames].sort())
   assertInvitationHmacExternalSecret(items, 'in-falcone-staging', false)
   const signer = items.find((item) => item.metadata.name === 'platform-function-invocation')
   // #62: the signer integration is a post hook after its seed Job, even with external ESO.
