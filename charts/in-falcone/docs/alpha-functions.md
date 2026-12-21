@@ -1,0 +1,138 @@
+# Python native alpha in falcone-staging
+
+`global.alphaFunctions.enabled` defaults to false and is enabled only in
+`values/staging.yaml`. It additionally requires `global.alphaBootstrap.enabled`;
+`prod` and `production` suppress all native additions. Turning either flag off
+removes the pool and control-plane native bindings. No production values change.
+This is a non-production alpha, not production or security qualification.
+
+## Recorded prerequisites and contracts
+
+The administrator's 21 December decision confirms falcone #2220 / PR #2222,
+commit `6ddf317456fae1b7697e56071bbf73c284267c46`, CI run `50726873625`:
+
+- Manifest: `ghcr.io/gntik-ai/in-falcone-fn-runtime@sha256:2c15daac5cd38ebbaa9cacacfd1f86754bf2decf4a7a673d459902adcbc0356c`.
+- Component layer / artifact id: `sha256:5b1f5a4e00c1000d76ec9fa6bb2e40e1b80d0d170270b7bb23bee1275ab2b4e4`.
+- Worker 0.2.1: `docker.io/gntik/falcone-serverless-worker@sha256:6e2d3522518ba3509945b3e4bcadb8db2e1ab3d1a1acdaba4093bef60b62e9aa`.
+
+Setting names were checked against falcone's
+[request-time handoff at 5fe019b](https://github.com/gntik-ai/falcone/blob/5fe019b/docs/reference/architecture/python-alpha-staging-proof.md),
+[native adapter](https://github.com/gntik-ai/falcone/blob/main/docs/contracts/serverless/dispatch-envelope/native-adapter.md),
+`apps/control-plane/serverless-native-dispatch.mjs` and
+`apps/control-plane/functions-api/revisions/python-component.mjs`.
+The pool follows falcone-serverless
+[deploy/alpha](https://github.com/gntik-ai/falcone-serverless/tree/main/deploy/alpha)
+README, `render.py` and `sizing.json`, including its 1 GiB memory/cache floors,
+probes, security context, ports and worker configuration version 2.
+The vendored `files/alpha-functions/fetch.py` is a verbatim, byte-for-byte copy of
+[`deploy/alpha/fetch.py` at falcone-serverless revision
+`d7ced5210902eea6ceb76faa2b6eebbceda5c248`](https://github.com/gntik-ai/falcone-serverless/blob/d7ced5210902eea6ceb76faa2b6eebbceda5c248/deploy/alpha/fetch.py)
+(Git blob `987fef2e7d71ba213c576d39356d354795541581`). Its Python image is the public
+Docker Official image digest documented there. No pull secret is attached to
+the pool. Nothing runs upstream `render.py` during chart rendering or sync.
+
+## Custody and settings
+
+The [credential bootstrap](alpha-credential-bootstrap.md) adds exactly three
+create-only records when the native flag is enabled:
+
+| OpenBao path (under `secret`) | ExternalSecret / target Secret suffix | Properties and consumers |
+| --- | --- | --- |
+| `alpha/functions/fetch` | `alpha-functions-fetch` / `in-falcone-alpha-functions-fetch` | `value`: 64 lowercase hex characters, no newline; pool token init and #121 seed only |
+| `alpha/functions/component-signer` | `alpha-functions-component-signer` / `in-falcone-alpha-functions-component-signer` | `private-key` PKCS#8 PEM and `public-key` SPKI PEM; private projection on control-plane only |
+| `alpha/functions/dispatcher` | `alpha-functions-dispatcher` / `in-falcone-alpha-functions-dispatcher` | `value`: 64 lowercase hex characters, no newline; control-plane and realm bootstrap reconciliation only |
+
+`alpha-functions-component-signer-public` delivers only `public-key` to a separate
+Secret, `in-falcone-alpha-functions-component-signer-public`. The pool receives
+only that public projection. The existing invocation signer remains exclusively
+on control-plane. The generator's create-only, completeness, race handling,
+memory-backed handoff and cleanup behavior is unchanged.
+
+The native dispatcher is a confidential, service-account-only Keycloak client,
+`falcone-native-dispatcher`, with a worker-only audience mapper and a 300-second
+access-token lifespan. The realm bootstrap receives a Secret environment reference as in #118, sends it
+through stdin and reconciles the mapper separately on existing clients. It adds
+no realm role. Its public token endpoint is
+`<global.keycloakIssuerBaseUrl>/realms/in-falcone-platform/protocol/openid-connect/token`.
+The worker issuer is the same URL with the token path removed. Control-plane
+currently has no egress-limiting NetworkPolicy; any future one must permit this
+public endpoint on TCP 443.
+
+The control plane receives `FUNCTIONS_NATIVE_ALPHA=true`,
+`FUNCTIONS_INSTALLATION_SCOPE=non-production`, `ALPHA_PROOF_SCOPE=falcone-staging`,
+`NATIVE_WORKER_URL`, the native dispatcher file path and documented audience
+bindings. `FUNCTIONS_NATIVE_SIGNING_KEY_PATH` points to the separate component
+private key. Its key id and builder share values with the pool trust-root
+renderer (defaults `falcone-staging-alpha-component-1` and
+`falcone-staging-control-plane`). `FUNCTIONS_NATIVE_ARTIFACT_BUCKET` uses the
+existing private platform bucket, `falcone-platform-system`, already provisioned
+by the chart. No tenant bucket or registry credential is involved.
+
+Control-plane mounts `global.alphaWorkflow.idsConfigMap` as an optional directory
+with no subPath, and sets `FUNCTIONS_NATIVE_ALPHA_IDS_FILE` to `ids.json` there.
+It can start before seed exists. `FUNCTIONS_NATIVE_ALPHA_ALLOWLIST` is absent.
+Missing IDs refuse admission until Kubernetes projects the seed's ConfigMap;
+Falcone rereads it on requests. No function id is in values or manifests.
+
+## Sync and worker handoff
+
+- Wave 1: the existing OpenBao seed and #119 self-signed Issuer.
+- Wave 2: native ExternalSecrets, public projection, settings/digest ConfigMap,
+  relay Certificate, Service, ServiceAccounts, RBAC and pool NetworkPolicy.
+- Wave 3: control-plane native settings and a Sync hook that publishes the relay's
+  public certificate as `ca.pem` and binary `ca.der` in the identity CA ConfigMap.
+  The hook mounts only `tls.crt`, not the relay's private key. The relay follows
+  #119's self-signed certificate pattern and pins that certificate as its CA.
+- Wave 4: realm bootstrap as an Argo Sync hook, after its wave-2 Secret and
+  the base control-plane. Helm retains its existing post-install/upgrade hook.
+- Wave 5: reserved for #121's seed Job. This issue creates no seed or proof Job.
+- Wave 6: one pool replica, one tenant/workspace, after successful seed completion.
+
+#121 must mount `in-falcone-alpha-functions-fetch` key `value` only into seed,
+set `ALPHA_PROOF_FUNCTIONS_FETCH_SECRET_FILE`, and use the recorded manifest digest
+for `ALPHA_PROOF_COMPONENT_OCI_DIGEST`: use a ConfigMap key reference to
+`in-falcone-alpha-functions-settings` key `ALPHA_PROOF_COMPONENT_OCI_DIGEST`.
+That ConfigMap also exposes `artifactDigest` and the full `component.json` binding.
+Seed must be a successful wave-5 workload,
+not a later hook; IDs existence alone is not the ordering gate. It registers
+`sa-alpha-proof-fetcher-<workspaceId>` and deploys the component before the pool.
+
+The first init is a native sidecar serving loopback TLS on a fixed hostname
+pinned through hostAliases. It permits only GET of the platform realm JWKS path
+and the scoped component/signature paths. JWKS goes to internal Keycloak and
+component fetches go to control-plane. The worker's pinned identity CA and
+fetch.py's documented `FALCONE_FETCH_CA` use the same certificate.
+
+Next, configure waits for ids.json, refuses an unexpected artifact digest, renders
+one components.json entry plus worker.toml using the runtime tenant/workspace,
+and converts the public SPKI key to the documented 32-byte trust-root JSON.
+The token init reads the fetch secret from its mounted file, obtains a token
+from internal Keycloak's platform realm, and writes only the token to a
+memory-backed emptyDir. Only the fetch init reads that token. Neither the worker
+nor control-plane receives the fetch secret or token volume. Finally upstream
+fetch.py retrieves the scoped component and signature through the relay. The
+worker verifies artifact digest, signature and builder itself.
+
+NetworkPolicy admits execution port 8080 only from the control-plane's exact
+pod labels and release namespace. Pool egress permits only cluster DNS,
+internal Keycloak and control-plane. No service-account token, arbitrary guest
+egress, compiler, autoscaler or production allowance is supplied.
+
+## Validation and operations
+
+Run `node --test tests/blackbox/alpha-functions/alpha-functions.test.mjs` and the
+existing alpha credential/workflow suites, plus Helm lint with the three staging
+values overlays. Tests cover disabled/production rendering, pinned images and
+component digests, runtime IDs, independent signers, matching identity/audiences,
+credential custody, request restrictions and resource waves.
+
+After Argo sync, verify seed success, the CA publisher completion and the pool
+Ready at the pinned digest. Verify the control-plane's settings and optional IDs
+mount, dispatcher token acquisition against the public HTTPS endpoint, and the
+worker accepting the dispatcher token. Inspect logs for credential-free failure
+messages. The #121 proof Jobs own the invoke proof; local rendering does not
+establish deployed readiness or successful invocation.
+
+Rollback by reverting or disabling `global.alphaFunctions.enabled`. Argo removes
+the pool and native settings; retained OpenBao records and ESO target Secrets
+remain for reuse, and Keycloak clients are not automatically deleted.

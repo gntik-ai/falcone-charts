@@ -15,6 +15,10 @@ metadata:
     helm.sh/hook: post-install,post-upgrade
     helm.sh/hook-weight: "10"
     helm.sh/hook-delete-policy: before-hook-creation
+    {{- if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "4"
+    {{- end }}
     {{- with .Values.bootstrap.job.annotations }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
@@ -112,6 +116,13 @@ spec:
             - /bin/bash
             - /bootstrap/script/bootstrap.sh
           env:
+            {{- if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}
+            - name: ALPHA_NATIVE_DISPATCHER_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: in-falcone-alpha-functions-dispatcher
+                  key: value
+            {{- end }}
             {{- if eq (include "openbao.alpha.enabled" .) "true" }}
             - name: ALPHA_DISPATCHER_SECRET
               valueFrom:

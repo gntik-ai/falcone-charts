@@ -1,4 +1,6 @@
 global:
+  alphaFunctions:
+    enabled: true
   alphaBootstrap:
     enabled: true
   keycloakIssuerBaseUrl: https://iam.baas.musematic.ai

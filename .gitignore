@@ -1,0 +1,5 @@
+# Local issue verification artifacts
+/.issue-120-main/
+/.alpha-tests*.log
+/.issue-120-*.log
+/.native-tests.log

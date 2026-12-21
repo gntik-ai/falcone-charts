@@ -303,6 +303,30 @@
         "webhookDatabase"
       ],
       "properties": {
+        "alphaFunctions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "signingKeyId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+            "signingBuilder": { "type": "string", "minLength": 1 },
+            "artifactBucket": { "type": "string", "minLength": 1 },
+            "audiences": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["worker", "compiler", "falcone-internal", "oci-shim", "image-intake", "image-assembler", "admission"],
+              "properties": {
+                "worker": { "type": "string", "minLength": 1 },
+                "compiler": { "type": "string", "minLength": 1 },
+                "falcone-internal": { "type": "string", "minLength": 1 },
+                "oci-shim": { "type": "string", "minLength": 1 },
+                "image-intake": { "type": "string", "minLength": 1 },
+                "image-assembler": { "type": "string", "minLength": 1 },
+                "admission": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        },
         "alphaWorkflow": {
           "type": "object",
           "additionalProperties": false,
