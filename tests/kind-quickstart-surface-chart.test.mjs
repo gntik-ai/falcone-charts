@@ -131,8 +131,13 @@ assert args[:2] == ['--context', 'kind-test']
 if 'get' in args: print(state.read_text())
 elif 'patch' in args:
     patch = json.loads(Path(args[args.index('--patch-file') + 1]).read_text())
-    state.write_text(json.dumps(patch))
-else: assert 'rollout' in args
+    if 'configmap' in args:
+        state.write_text(json.dumps(patch))
+    else:
+        assert 'deployment' in args
+        with state.with_name('deployment-patches.jsonl').open('a') as output:
+            output.write(json.dumps(patch) + '\\n')
+else: assert 'rollout' in args and 'status' in args
 `, { mode: 0o755 })
     const invoke = context => spawnSync('bash', [script, context], {
       env: { ...process.env, PATH: `${work}:${process.env.PATH}`, DNS_TEST_DIR: work }, encoding: 'utf8',
@@ -152,6 +157,16 @@ else: assert 'rollout' in args
     assert.match(corefile, /kubernetes cluster.local/)
     const calls = readFileSync(`${work}/calls.jsonl`, 'utf8').trim().split('\n').map(JSON.parse)
     assert.ok(calls.every(call => call[1] === 'kind-test'), 'refused contexts must never reach kubectl')
+    const patches = () => readFileSync(`${work}/deployment-patches.jsonl`, 'utf8').trim().split('\n').map(JSON.parse)
+    const checksum = patch => patch.spec.template.metadata.annotations['falcone-kind-nip-io/corefile-checksum']
+    assert.equal(patches().length, 2)
+    assert.deepEqual(patches()[0], patches()[1], 'unchanged Corefile must not trigger another rollout')
+    const { createHash } = await import('node:crypto')
+    assert.equal(checksum(patches()[0]), createHash('sha256').update(corefile).digest('hex'))
+    writeFileSync(`${work}/state.json`, JSON.stringify({ data: { Corefile: corefile.replace('    errors', '    errors\n    log') } }))
+    const changed = invoke('kind-test')
+    assert.equal(changed.status, 0, changed.stderr)
+    assert.notEqual(checksum(patches()[2]), checksum(patches()[0]), 'changed Corefile must trigger a rollout')
   } finally {
     rmSync(work, { recursive: true, force: true })
   }
