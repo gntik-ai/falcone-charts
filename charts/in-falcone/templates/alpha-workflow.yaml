@@ -170,14 +170,19 @@ spec:
             - {name: FW_HEALTH_PORT, value: {{ ternary "8080" "8081" (eq $role "engine") | quote }}}
             - {name: FW_DB_RUNTIME_URL, value: "postgres://{{ $.Release.Name }}-postgresql:5432/falcone_workflow_alpha"}
             - {name: FW_DB_RUNTIME_USER, value: alpha_workflow_runtime}
-            - {name: FW_DB_RUNTIME_PASSWORD_FILE, value: /var/run/secrets/falcone-workflow/db/value}
             {{- if eq $role "engine" }}
+            - name: FW_DB_RUNTIME_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: in-falcone-alpha-workflow-pg-runtime
+                  key: value
             - {name: FW_ROLE, value: engine}
             - {name: FW_CONFIG_VERSION, value: "1"}
             - {name: FW_DB_BUDGET_TOTAL, value: "14"}
             - {name: FW_KAFKA_BROKERS, value: "unused-in-alpha.invalid:9092"}
             - {name: FWA_ENGINE_CONFIG_FILE, value: /config/engine.json}
             {{- else }}
+            - {name: FW_DB_RUNTIME_PASSWORD_FILE, value: /var/run/secrets/falcone-workflow/db/value}
             - {name: FW_ALPHA_FUNCTIONS_INVOKE, value: "true"}
             - {name: FWA_WORKER_CONFIG_FILE, value: /config/worker.json}
             - {name: FWA_WORKER_SIGNING_KEY_FILE, value: /worker-signing/private-key}
@@ -194,8 +199,8 @@ spec:
             limits: {cpu: "1", memory: 512Mi}
           volumeMounts:
             - {name: config, mountPath: /config, readOnly: true}
-            - {name: runtime, mountPath: /var/run/secrets/falcone-workflow/db, readOnly: true}
             {{- if eq $role "worker" }}
+            - {name: runtime, mountPath: /var/run/secrets/falcone-workflow/db, readOnly: true}
             - {name: worker-signing, mountPath: /worker-signing, readOnly: true}
             - {name: invoke, mountPath: /invoke, readOnly: true}
             {{- end }}
@@ -234,8 +239,10 @@ spec:
             optional: true
             items: [{key: ids.json, path: ids.json}]
         - {name: config, emptyDir: {}}
+        {{- if eq $role "worker" }}
         - name: runtime
           secret: {secretName: in-falcone-alpha-workflow-pg-runtime, defaultMode: 0440}
+        {{- end }}
         {{- if eq $role "engine" }}
         - name: facade-public
           secret: {secretName: in-falcone-alpha-workflow-facade-public, defaultMode: 0444}
