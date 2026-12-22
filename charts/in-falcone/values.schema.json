@@ -308,6 +308,7 @@
           "additionalProperties": false,
           "properties": {
             "enabled": { "type": "boolean" },
+            "flowsRehearsal": { "type": "boolean", "default": false },
             "knativeAvailable": { "type": "boolean", "description": "Explicit Knative availability statement for the Python functions proof only." },
             "argoApplication": { "type": "string" },
             "apiUrl": { "type": "string", "description": "Optional HTTPS origin for all alpha-proof Jobs; defaults to the public API hostname." },

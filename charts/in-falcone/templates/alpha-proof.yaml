@@ -25,7 +25,10 @@ data:
 {{- $journeys := list "seed" -}}
 {{- if eq (include "openbao.alpha.enabled" .) "true" }}{{- $journeys = append $journeys "flows" -}}{{- end -}}
 {{- if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}{{- $journeys = append $journeys "python-functions" -}}{{- end -}}
+{{- if $p.flowsRehearsal }}{{- $journeys = append $journeys "flows-rehearsal" -}}{{- end -}}
 {{- range $journey := $journeys }}
+{{- $rehearsal := eq $journey "flows-rehearsal" -}}
+{{- $flows := or (eq $journey "flows") $rehearsal -}}
 {{- $seed := eq $journey "seed" -}}
 {{- $name := printf "in-falcone-alpha-proof-%s" $journey -}}
 {{ printf "\n" }}---
@@ -69,20 +72,25 @@ kind: Job
 metadata:
   name: {{ $name }}
   annotations:
+    {{- if $rehearsal }}
+    argocd.argoproj.io/sync-wave: "6"
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
+    {{- else }}
     argocd.argoproj.io/hook: {{ ternary "Sync" "PostSync" $seed }}
     argocd.argoproj.io/sync-wave: {{ ternary "5" (ternary "7" "8" (eq $journey "flows")) $seed | quote }}
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    {{- end }}
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: {{ ternary 1200 3600 $seed }}
   template:
     metadata:
-      labels: {falcone.dev/alpha-proof: {{ $journey }}}
+      labels: {falcone.dev/alpha-proof: {{ ternary "flows" $journey $flows }}}
     spec:
       restartPolicy: Never
       serviceAccountName: {{ $name }}
       securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
-      {{- if or $seed (eq $journey "flows") }}
+      {{- if or $seed $flows }}
       initContainers:
         {{- if $seed }}
         - name: openbao-login
@@ -96,7 +104,7 @@ spec:
             - {name: settings, mountPath: /settings, readOnly: true}
             - {name: ca, mountPath: /ca, readOnly: true}
             - {name: auth, mountPath: /auth}
-        {{- else if eq $journey "flows" }}
+        {{- else if $flows }}
         - name: workflow-ca
           image: {{ $image | quote }}
           command: [node, -e]
@@ -126,7 +134,7 @@ spec:
             - {name: ALPHA_PROOF_SCOPE, value: falcone-staging}
             - {name: ALPHA_PROOF_IDS_CONFIGMAP, value: {{ $ids | quote }}}
             - {name: FUNCTIONS_MIGRATION_API_URL, value: {{ $api | quote }}}
-            - {name: NODE_EXTRA_CA_CERTS, value: {{ ternary "/trust/ca.pem" "/ca/ca.crt" (eq $journey "flows") }}}
+            - {name: NODE_EXTRA_CA_CERTS, value: {{ ternary "/trust/ca.pem" "/ca/ca.crt" $flows }}}
             {{- if $seed }}
             - {name: ALPHA_PROOF_BAO_URL, value: {{ $bao | quote }}}
             - {name: ALPHA_PROOF_BAO_PATH, value: {{ printf "secret/data/%s" $p.baoPath | quote }}}
@@ -156,7 +164,7 @@ spec:
             - {name: FUNCTIONS_NATIVE_ARTIFACT_BUCKET, value: {{ $.Values.global.alphaFunctions.artifactBucket | quote }}}
             - {name: NATIVE_WORKER_READINESS_URL, value: "http://{{ $.Release.Name }}-alpha-functions:8081/readyz"}
             {{- end }}
-            {{- if eq $journey "flows" }}
+            {{- if $flows }}
             - {name: FLOWS_NATIVE_URL, value: "https://{{ $.Release.Name }}-alpha-workflow-engine.{{ $.Release.Namespace }}.svc:8443"}
             - {name: FLOWS_NATIVE_ISSUER, value: {{ $identity.issuer | quote }}}
             - {name: FLOWS_NATIVE_AUDIENCE, value: {{ $identity.audience | quote }}}
@@ -178,7 +186,7 @@ spec:
             - {name: invoke, mountPath: /invoke, readOnly: true}
             - {name: fetch, mountPath: /fetch, readOnly: true}
             {{- else }}
-            {{- if eq $journey "flows" }}
+            {{- if $flows }}
             - {name: facade, mountPath: /facade, readOnly: true}
             - {name: trust, mountPath: /trust, readOnly: true}
             {{- end }}
@@ -198,7 +206,7 @@ spec:
         - {name: invoke, secret: {secretName: in-falcone-alpha-workflow-invoke-route, defaultMode: 0440}}
         - {name: fetch, secret: {secretName: in-falcone-alpha-functions-fetch, defaultMode: 0440}}
         {{- else }}
-        {{- if eq $journey "flows" }}
+        {{- if $flows }}
         - {name: facade, secret: {secretName: in-falcone-alpha-workflow-facade, defaultMode: 0440, items: [{key: private-key, path: private-key}]}}
         - {name: workflow-tls, secret: {secretName: in-falcone-alpha-workflow-engine-tls, items: [{key: tls.crt, path: tls.crt}]}}
         - {name: trust, emptyDir: {sizeLimit: 1Mi}}

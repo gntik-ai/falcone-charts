@@ -2,6 +2,8 @@ global:
   # In-cluster staging seed and proof journeys; never enable in production.
   alphaProof:
     enabled: false
+    # Optional pre-window flows exercise; does not constitute the alpha proof.
+    flowsRehearsal: false
     # Explicit Knative availability statement for the Python functions proof only.
     knativeAvailable: false
     # Optional HTTPS origin; defaults to https://<publicSurface.hostnames.api>.

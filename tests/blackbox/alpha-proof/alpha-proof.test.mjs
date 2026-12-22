@@ -20,6 +20,77 @@ const executorPod = rendered => rendered.find(o => o.kind === 'Deployment'
   && o.spec.template.spec.containers.some(c => c.name === 'control-plane-executor')).spec.template.spec;
 const executorEnv = rendered => executorPod(rendered).containers.find(c => c.name === 'control-plane-executor').env ?? [];
 
+test('flows rehearsal is a replaceable plain staging Job with the flows environment and identity permissions', () => {
+  const rehearsal = job('flows-rehearsal');
+  const name = rehearsal.metadata.name;
+  assert.deepEqual(rehearsal.metadata.annotations, {
+    'argocd.argoproj.io/sync-wave': '6',
+    'argocd.argoproj.io/sync-options': 'Force=true,Replace=true',
+  });
+  assert.equal(rehearsal.spec.backoffLimit, 0);
+  assert.equal(rehearsal.spec.activeDeadlineSeconds, job('flows').spec.activeDeadlineSeconds);
+  const pod = rehearsal.spec.template.spec;
+  assert.equal(pod.serviceAccountName, name);
+  assert.deepEqual(rehearsal.spec.template.metadata.labels, job('flows').spec.template.metadata.labels);
+  const ingress = named('NetworkPolicy', 'falcone-bbx-alpha-workflow-engine').spec.ingress;
+  assert.ok(ingress.some(rule => rule.ports.some(port => port.port === 8443)
+    && rule.from.some(peer => peer.podSelector?.matchLabels?.['falcone.dev/alpha-proof'] === rehearsal.spec.template.metadata.labels['falcone.dev/alpha-proof'])));
+  assert.deepEqual({...pod, serviceAccountName: 'flows', containers: []},
+    {...job('flows').spec.template.spec, serviceAccountName: 'flows', containers: []});
+  const container = pod.containers[0];
+  assert.deepEqual(container.args, ['--import', '/settings/identity.mjs', '/settings/runner.mjs', 'run', 'flows-rehearsal']);
+  assert.deepEqual(env('flows-rehearsal'), {...env('flows'),
+    FALCONE_PROOF_JOURNEY: 'flows-rehearsal',
+    ALPHA_PROOF_EVIDENCE_CONFIGMAP: 'alpha-proof-flows-rehearsal-$(ALPHA_PROOF_RUN_ID)',
+  });
+  assert.deepEqual({...container, name: 'flows', args: [], env: []},
+    {...job('flows').spec.template.spec.containers[0], args: [], env: []});
+  assert.ok(named('ServiceAccount', name));
+  assert.deepEqual(named('Role', name).rules, named('Role', 'in-falcone-alpha-proof-flows').rules);
+  assert.deepEqual(named('RoleBinding', name).roleRef, {apiGroup: 'rbac.authorization.k8s.io', kind: 'Role', name});
+  assert.deepEqual(named('RoleBinding', name).subjects, [{kind: 'ServiceAccount', name, namespace: 'falcone-bbx'}]);
+  assert.deepEqual(objects.filter(o => o.metadata.annotations?.['argocd.argoproj.io/sync-options'] === 'Force=true,Replace=true'), [rehearsal]);
+  assert.doesNotMatch(JSON.stringify(pod), /clientSecret":|-----BEGIN .*PRIVATE KEY-----/);
+});
+
+test('rehearsal mounts exist independently of the seed, except selected credentials', () => {
+  const pod = job('flows-rehearsal').spec.template.spec;
+  for (const volume of pod.volumes) {
+    if (!volume.secret && !volume.configMap) continue;
+    const name = volume.secret?.secretName ?? volume.configMap.name;
+    if (name === 'in-falcone-openbao-client-ca') {
+      const bootstrap = named('Job', 'openbao-tls-bootstrap');
+      assert.ok(bootstrap.spec.template.spec.containers.some(c => c.env?.some(e => e.name === 'CLIENT_CA_SECRET' && e.value === name)));
+      continue; // Existing installation CA, created by TLS bootstrap before the seed.
+    }
+    const source = objects.find(o => (o.kind === 'ConfigMap' && o.metadata.name === name)
+      || (o.kind === 'Secret' && o.metadata.name === name)
+      || (o.kind === 'ExternalSecret' && o.spec.target?.name === name)
+      || (o.kind === 'Certificate' && o.spec.secretName === name));
+    assert.ok(source, name);
+    assert.equal(source.metadata.annotations?.['argocd.argoproj.io/hook'], undefined, name);
+    assert.ok(wave(source) < 5 || source.metadata.name === 'alpha-proof-credentials', name);
+  }
+});
+
+test('rehearsal is opt-in and does not change any existing proof Job or Python gate', () => {
+  const disabled = render(umbrellaChart, [...args, '--set', 'global.alphaProof.flowsRehearsal=false']);
+  assert.equal(disabled.objects.some(o => o.metadata.name.includes('flows-rehearsal')), false);
+  for (const journey of journeys) {
+    assert.deepEqual(job(journey), disabled.objects.find(o => o.kind === 'Job' && o.metadata.name === job(journey).metadata.name));
+  }
+  assert.deepEqual(objects.filter(o => !o.metadata.name.includes('flows-rehearsal')), disabled.objects);
+  for (const base of [[], ['-f', resolve(umbrellaChart, 'values/prod.yaml')],
+    ['-f', resolve(umbrellaChart, 'values/staging.yaml')]]) {
+    assert.equal(render(umbrellaChart, base).objects.some(o => o.metadata.name.includes('flows-rehearsal')), false);
+  }
+  const invalid = run('helm', ['template', 'falcone-bbx', umbrellaChart, ...args,
+    '--set-string', 'global.alphaProof.flowsRehearsal=true']);
+  assertFailure(invalid, 'non-boolean flowsRehearsal');
+  assert.match(combined(invalid), /flowsRehearsal/);
+  assert.match(combined(invalid), /boolean/);
+});
+
 test('executor accepts proof operators with only the two Functions alpha scope settings', () => {
   const bindings = executorEnv(objects);
   assert.deepEqual(bindings.filter(e => ['FUNCTIONS_INSTALLATION_SCOPE', 'ALPHA_PROOF_SCOPE'].includes(e.name)), [
@@ -278,7 +349,7 @@ test('evidence identity follows the managed image and every attempt gets its own
   await assert.rejects(identity(image.replace('465a965','aaaaaaa'),request),/PROOF_IMAGE_COMMIT/);
   await assert.rejects(identity(`ghcr.io/gntik-ai/in-falcone-control-plane@sha256:${'0'.repeat(64)}`,request),/PROOF_IMAGE_MISMATCH/);
   await assert.rejects(identity('https://untrusted/image',request),/PROOF_IMAGE_REFUSED/);
-  for (const journey of ['flows','python-functions']) for (const uid of ['a','b']) {
+  for (const journey of ['flows','flows-rehearsal','python-functions']) for (const uid of ['a','b']) {
     const e = {FALCONE_PROOF_IMAGE:image,FALCONE_PROOF_JOURNEY:journey,ALPHA_PROOF_RUN_ID:`${uid.repeat(8)}-aaaa-aaaa-aaaa-aaaaaaaaaaaa`};
     await prepare(e,ref => identity(ref,request));
     assert.equal(e.ALPHA_PROOF_COMMIT,commit);
@@ -318,7 +389,7 @@ test('Argo tracking is attached at creation without changing runner data, stdout
   assert.equal(stored.metadata.annotations['argocd.argoproj.io/tracking-id'],'falcone-staging:/ConfigMap:in-falcone-staging/proof-run');
   assert.equal(stored.metadata.annotations['argocd.argoproj.io/sync-options'],'Prune=false,Delete=false');
   assert.equal(stored.metadata.annotations['argocd.argoproj.io/compare-options'],'IgnoreExtraneous');
-  for (const argv of [['seed'],['run','flows'],['run','python-functions']]) {
+  for (const argv of [['seed'],['run','flows'],['run','flows-rehearsal'],['run','python-functions']]) {
     const e = {FALCONE_PROOF_ARGO_APPLICATION:'falcone-staging'};
     await launch(argv,e,{api,send,runner:async (args,env,services) => {
       assert.equal(args,argv); assert.equal(env,e);
