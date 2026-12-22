@@ -23,6 +23,23 @@ const wave = object => Number(object.metadata.annotations?.['argocd.argoproj.io/
 const publicPem = generateKeyPairSync('ed25519').publicKey.export({ format: 'pem', type: 'spki' });
 const ids = { tenantId: 'runtime-tenant', workspaceId: 'runtime-workspace', functions: [{ functionId: 'runtime-native-function-sentinel', artifactDigest }] };
 
+const executorPod = rendered => rendered.find(o => o.kind === 'Deployment'
+  && o.spec.template.spec.containers.some(c => c.name === 'control-plane-executor')).spec.template.spec;
+const executorEnv = rendered => executorPod(rendered).containers.find(c => c.name === 'control-plane-executor').env ?? [];
+
+test('executor accepts proof operators with only the two Functions alpha scope settings', () => {
+  const bindings = executorEnv(objects);
+  assert.deepEqual(bindings.filter(e => ['FUNCTIONS_INSTALLATION_SCOPE', 'ALPHA_PROOF_SCOPE'].includes(e.name)), [
+    {name: 'FUNCTIONS_INSTALLATION_SCOPE', value: 'non-production'},
+    {name: 'ALPHA_PROOF_SCOPE', value: 'falcone-staging'},
+  ]);
+  assert.equal(bindings.some(e => /^(FUNCTIONS_NATIVE_|NATIVE_)/.test(e.name)), false);
+  const pod = executorPod(objects);
+  assert.doesNotMatch(JSON.stringify(pod.volumes), /alpha-proof-ids|alpha-functions-component-signer/);
+  for (const container of [...(pod.initContainers ?? []), ...pod.containers])
+    assert.doesNotMatch(JSON.stringify(container.volumeMounts ?? []), /alpha-ids|alpha-component/);
+});
+
 test('native pool pins worker 0.2.1, Python and the public component, with no registry credential', () => {
   const worker = pod.containers[0];
   assert.equal(worker.image, 'docker.io/gntik/falcone-serverless-worker@sha256:6e2d3522518ba3509945b3e4bcadb8db2e1ab3d1a1acdaba4093bef60b62e9aa');
@@ -77,9 +94,12 @@ test('production and either flag off remove all native alpha bindings', () => {
     ['--set', 'global.alphaFunctions.enabled=false'], ['--set', 'global.alphaBootstrap.enabled=false'],
   ]) {
     const result = render(umbrellaChart, [...args, ...extra]);
+    assert.equal(executorEnv(result.objects).some(e => ['FUNCTIONS_INSTALLATION_SCOPE', 'ALPHA_PROOF_SCOPE'].includes(e.name)), false);
     assert.doesNotMatch(result.text, /FUNCTIONS_NATIVE_ALPHA|FUNCTIONS_NATIVE_SIGNING|NATIVE_DISPATCHER_|NATIVE_EXECUTION_|NATIVE_WORKER_URL|alpha-functions|alpha\/functions/);
   }
-  assert.doesNotMatch(render(umbrellaChart).text, /FUNCTIONS_NATIVE_ALPHA|alpha-functions/);
+  const defaults = render(umbrellaChart);
+  assert.equal(executorEnv(defaults.objects).some(e => ['FUNCTIONS_INSTALLATION_SCOPE', 'ALPHA_PROOF_SCOPE'].includes(e.name)), false);
+  assert.doesNotMatch(defaults.text, /FUNCTIONS_NATIVE_ALPHA|alpha-functions/);
 });
 
 test('runtime config binds tenant, workspace, audiences, issuer and independent public signer', () => {

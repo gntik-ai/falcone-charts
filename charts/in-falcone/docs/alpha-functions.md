@@ -69,6 +69,12 @@ renderer (defaults `falcone-staging-alpha-component-1` and
 existing private platform bucket, `falcone-platform-system`, already provisioned
 by the chart. No tenant bucket or registry credential is involved.
 
+When the alpha proof is enabled, the control-plane executor also receives
+`FUNCTIONS_INSTALLATION_SCOPE=non-production` and `ALPHA_PROOF_SCOPE=falcone-staging`
+to accept the proof operator service-account tokens on flow routes. It receives
+none of the Functions native alpha settings, IDs mount or component signing key.
+With the proof disabled, these two variables are absent from the executor.
+
 Control-plane mounts `global.alphaWorkflow.idsConfigMap` as an optional directory
 with no subPath, and sets `FUNCTIONS_NATIVE_ALPHA_IDS_FILE` to `ids.json` there.
 It can start before seed exists. `FUNCTIONS_NATIVE_ALPHA_ALLOWLIST` is absent.
@@ -172,7 +178,10 @@ for the `flows` and `flows-test` JSON entries, without creating accounts or reco
 
 The pool remains in wave 6, after the seed's wave 5. An unready pool cannot
 hold the seed's wave. Before 2026-12-28, expect bounded retry logs and an unready
-pool while component upload/fetch is refused. From 2026-12-28, verify successful
+pool while component upload/fetch is refused. The unready pool prevents Argo sync
+from finishing, so the PostSync proofs (`alpha-proof-flows` in wave 7 and
+`python-functions` in wave 8) will not run until the pool is ready.
+From 2026-12-28, verify successful
 fetch and signature checks before readiness, then invoke a native Function and
 check that admission no longer refuses `GW_ADMISSION_UNAVAILABLE`.
 After merge the administrator syncs falcone-staging with prune false. These are
