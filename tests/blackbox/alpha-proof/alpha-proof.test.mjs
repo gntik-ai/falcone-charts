@@ -16,6 +16,23 @@ const phase = o => o.metadata.annotations?.['argocd.argoproj.io/hook'] ?? 'Sync'
 const wave = o => Number(o.metadata.annotations?.['argocd.argoproj.io/sync-wave'] ?? 0);
 const journeys = ['seed', 'flows', 'python-functions'];
 
+const executorPod = rendered => rendered.find(o => o.kind === 'Deployment'
+  && o.spec.template.spec.containers.some(c => c.name === 'control-plane-executor')).spec.template.spec;
+const executorEnv = rendered => executorPod(rendered).containers.find(c => c.name === 'control-plane-executor').env ?? [];
+
+test('executor accepts proof operators with only the two Functions alpha scope settings', () => {
+  const bindings = executorEnv(objects);
+  assert.deepEqual(bindings.filter(e => ['FUNCTIONS_INSTALLATION_SCOPE', 'ALPHA_PROOF_SCOPE'].includes(e.name)), [
+    {name: 'FUNCTIONS_INSTALLATION_SCOPE', value: 'non-production'},
+    {name: 'ALPHA_PROOF_SCOPE', value: 'falcone-staging'},
+  ]);
+  assert.equal(bindings.some(e => /^(FUNCTIONS_NATIVE_|NATIVE_)/.test(e.name)), false);
+  const pod = executorPod(objects);
+  assert.doesNotMatch(JSON.stringify(pod.volumes), /alpha-proof-ids|alpha-functions-component-signer/);
+  for (const container of [...(pod.initContainers ?? []), ...pod.containers])
+    assert.doesNotMatch(JSON.stringify(container.volumeMounts ?? []), /alpha-ids|alpha-component/);
+});
+
 test('seed is wave 5 after control plane and before both alphas; proofs wait for health', () => {
   assert.equal(phase(job('seed')), 'Sync');
   assert.equal(wave(job('seed')), 5);
@@ -60,6 +77,7 @@ test('production and disabled prerequisites omit proof Jobs', () => {
     ['--skip-schema-validation', '--set', 'global.environment=production'],
   ]) {
     const result = render(umbrellaChart, [...args, ...extra]);
+    assert.equal(executorEnv(result.objects).some(e => ['FUNCTIONS_INSTALLATION_SCOPE', 'ALPHA_PROOF_SCOPE'].includes(e.name)), false);
     assert.equal(result.objects.some(o => o.kind === 'Job' && o.metadata.name.startsWith('in-falcone-alpha-proof-')), false);
     assert.equal(result.objects.some(o => o.kind === 'ExternalSecret' && o.metadata.name.startsWith('alpha-proof-')), false);
   }

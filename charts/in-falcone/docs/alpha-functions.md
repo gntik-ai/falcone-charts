@@ -68,6 +68,12 @@ renderer (defaults `falcone-staging-alpha-component-1` and
 existing private platform bucket, `falcone-platform-system`, already provisioned
 by the chart. No tenant bucket or registry credential is involved.
 
+When the alpha proof is enabled, the control-plane executor also receives
+`FUNCTIONS_INSTALLATION_SCOPE=non-production` and `ALPHA_PROOF_SCOPE=falcone-staging`
+to accept the proof operator service-account tokens on flow routes. It receives
+none of the Functions native alpha settings, IDs mount or component signing key.
+With the proof disabled, these two variables are absent from the executor.
+
 Control-plane mounts `global.alphaWorkflow.idsConfigMap` as an optional directory
 with no subPath, and sets `FUNCTIONS_NATIVE_ALPHA_IDS_FILE` to `ids.json` there.
 It can start before seed exists. `FUNCTIONS_NATIVE_ALPHA_ALLOWLIST` is absent.

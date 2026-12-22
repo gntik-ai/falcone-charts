@@ -2,6 +2,7 @@
 {{- $alphaFunctions := and (eq (.Values.wrapper.componentId | default "") "control-plane") (dig "enabled" false (.Values.global.alphaFunctions | default dict)) (dig "enabled" false (.Values.global.alphaBootstrap | default dict)) (not (has .Values.global.environment (list "prod" "production"))) -}}
 {{- $workloadKind := .Values.wrapper.workload.kind | default "Deployment" -}}
 {{- $isLlmExecutor := eq (.Values.wrapper.componentId | default "") "control-plane-executor" -}}
+{{- $alphaProofExecutor := and $isLlmExecutor (eq (include "in-falcone.alphaProof.enabled" .) "true") -}}
 {{- $alphaWorkflow := and $isLlmExecutor (dig "enabled" false (.Values.global.alphaBootstrap | default dict)) (not (has .Values.global.environment (list "prod" "production"))) -}}
 {{- $isJwtConsumer := has (.Values.wrapper.componentId | default "") (list "control-plane" "control-plane-executor") -}}
 {{- $jwtNames := include "component-wrapper.jwtEnvNames" . | fromJsonArray -}}
@@ -398,7 +399,7 @@ spec:
           ports:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- if or $alphaWorkflow .Values.env (gt (len $tsEnv) 0) $isControlPlane $isFunctionSigner $knativeRuntimeConsumer $isFlowTokenConsumer $largeTasksEnabled $hasLlmProfiles }}
+          {{- if or $alphaProofExecutor $alphaWorkflow .Values.env (gt (len $tsEnv) 0) $isControlPlane $isFunctionSigner $knativeRuntimeConsumer $isFlowTokenConsumer $largeTasksEnabled $hasLlmProfiles }}
           env:
             {{- if $alphaFunctions }}
             - {name: FUNCTIONS_NATIVE_ALPHA, value: "true"}
@@ -416,6 +417,10 @@ spec:
             {{- range $setting, $role := dict "NATIVE_WORKER_AUDIENCE" "worker" "NATIVE_ADMISSION_AUDIENCE" "admission" "NATIVE_OCI_SHIM_AUDIENCE" "oci-shim" "NATIVE_IMAGE_INTAKE_AUDIENCE" "image-intake" "NATIVE_IMAGE_ASSEMBLER_AUDIENCE" "image-assembler" }}
             - {name: {{ $setting }}, value: {{ index $.Values.global.alphaFunctions.audiences $role | quote }}}
             {{- end }}
+            {{- end }}
+            {{- if $alphaProofExecutor }}
+            - {name: FUNCTIONS_INSTALLATION_SCOPE, value: non-production}
+            - {name: ALPHA_PROOF_SCOPE, value: falcone-staging}
             {{- end }}
             {{- if $alphaWorkflow }}
             {{- $identity := include "in-falcone.alphaWorkflow.identity" . | fromJson }}
