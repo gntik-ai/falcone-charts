@@ -51,6 +51,49 @@ test('seed is wave 5 after control plane and before both alphas; proofs wait for
   }
 });
 
+test('Knative availability is a quoted boolean on only the Python proof, with no Knative resources', () => {
+  const consumers = resources => workloadPodSpecs(resources).flatMap(({object, podSpec}) =>
+    [...(podSpec.initContainers ?? []), ...(podSpec.containers ?? [])].flatMap(container =>
+      (container.env ?? []).filter(e => e.name === 'FUNCTIONS_KNATIVE_AVAILABLE')
+        .map(e => ({kind: object.kind, name: object.metadata.name, container: container.name, value: e.value}))));
+  const expected = value => [{kind: 'Job', name: job('python-functions').metadata.name,
+    container: job('python-functions').spec.template.spec.containers[0].name, value}];
+  assert.deepEqual(consumers(objects), expected('false'));
+  const enabled = render(umbrellaChart, [...args, '--set', 'global.alphaProof.knativeAvailable=true']);
+  assert.deepEqual(consumers(enabled.objects), expected('true'));
+  const withoutStatement = resources => resources.map(object => {
+    const copy = structuredClone(object);
+    for (const {podSpec} of workloadPodSpecs([copy])) {
+      for (const container of [...(podSpec.initContainers ?? []), ...(podSpec.containers ?? [])]) {
+        if (container.env) container.env = container.env.filter(e => e.name !== 'FUNCTIONS_KNATIVE_AVAILABLE');
+      }
+    }
+    return copy;
+  });
+  assert.deepEqual(withoutStatement(enabled.objects), withoutStatement(objects));
+  assert.equal(objects.some(o => /knative\.dev/.test(o.apiVersion)), false);
+});
+
+test('Knative availability schema rejects strings and non-boolean values', () => {
+  for (const value of ['false', 'true', 'unavailable', '0']) {
+    const result = run('helm', ['template', 'falcone-bbx', umbrellaChart, ...args,
+      '--set-string', `global.alphaProof.knativeAvailable=${value}`]);
+    assertFailure(result, value);
+    assert.match(combined(result), /knativeAvailable/);
+    assert.match(combined(result), /boolean/);
+  }
+});
+
+test('Knative availability has no effect without the alpha', () => {
+  for (const base of [[], [...args, '--set', 'global.alphaProof.enabled=false'],
+    [...args, '--set', 'global.alphaFunctions.enabled=false']]) {
+    const absent = render(umbrellaChart, [...base, '--set', 'global.alphaProof.knativeAvailable=false']);
+    const available = render(umbrellaChart, [...base, '--set', 'global.alphaProof.knativeAvailable=true']);
+    assert.doesNotMatch(absent.text, /FUNCTIONS_KNATIVE_AVAILABLE/);
+    assert.deepEqual(available.objects, absent.objects);
+  }
+});
+
 test('mounted chart-owned inputs never come from a later wave or phase', () => {
   for (const {object, podSpec} of workloadPodSpecs(objects)) {
     for (const volume of podSpec.volumes ?? []) {
