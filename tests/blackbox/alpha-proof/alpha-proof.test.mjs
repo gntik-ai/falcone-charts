@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {identity, prepare} from '../../../charts/in-falcone/files/alpha-proof/identity.mjs';
 import {cli, launch, managedApi} from '../../../charts/in-falcone/files/alpha-proof/runner.mjs';
 import {authenticate} from '../../../charts/in-falcone/files/alpha-proof/auth.mjs';
-import {render, umbrellaChart, workloadPodSpecs} from '../fixtures/blackbox.mjs';
+import {render, run, combined, assertFailure, umbrellaChart, workloadPodSpecs} from '../fixtures/blackbox.mjs';
 const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
 const {objects, text} = render(umbrellaChart, args);
 const named = (kind, name) => objects.find(o => o.kind === kind && o.metadata.name === name);
@@ -79,7 +79,7 @@ test('commands use the managed falcone image, file credentials, HTTPS API and no
     assert.deepEqual(c.args, journey === 'seed' ? ['/settings/runner.mjs', 'seed'] : ['--import', '/settings/identity.mjs', '/settings/runner.mjs', 'run', journey]);
     assert.equal(env(journey).ALPHA_PROOF_IDS_CONFIGMAP, 'in-falcone-alpha-proof-ids');
     assert.equal(env(journey).ALPHA_PROOF_SCOPE, 'falcone-staging');
-    assert.equal(env(journey).FUNCTIONS_MIGRATION_API_URL, 'https://api.baas.musematic.ai');
+    assert.equal(env(journey).FUNCTIONS_MIGRATION_API_URL, 'https://baas.musematic.ai');
     assert.equal(c.securityContext.readOnlyRootFilesystem, true);
     assert.equal(pod.imagePullSecrets, undefined);
     assert.doesNotMatch(JSON.stringify(pod), /github|git clone|git push|git commit|set -x|clientSecret":/i);
@@ -107,6 +107,29 @@ test('commands use the managed falcone image, file credentials, HTTPS API and no
     const written = [];
     new Function('require', ca)(() => ({readFileSync: p => p, writeFileSync: (...x) => written.push(x)}));
     assert.equal(written[0][1], '/ca/ca.crt\n/workflow-tls/tls.crt');
+  }
+});
+
+test('unset API URL keeps the public API hostname for all three Jobs', () => {
+  // Retain enabled prerequisites from staging, removing only its API override.
+  const defaults = render(umbrellaChart, [...args, '--set', 'global.alphaProof.apiUrl=null',
+    '--set', 'publicSurface.hostnames.api=api.example.com']);
+  for (const journey of journeys) {
+    const proof = defaults.objects.find(o => o.kind === 'Job' && o.metadata.name === `in-falcone-alpha-proof-${journey}`);
+    assert.ok(proof, journey);
+    assert.equal(proof.spec.template.spec.containers[0].env.find(e => e.name === 'FUNCTIONS_MIGRATION_API_URL').value,
+      'https://api.example.com');
+  }
+});
+
+test('API URL rejects non-HTTPS origins and values containing more than an origin', () => {
+  for (const apiUrl of ['http://baas.musematic.ai', 'https://baas.musematic.ai/v1',
+    'https://baas.musematic.ai/', 'https://baas.musematic.ai?query=1',
+    'https://baas.musematic.ai#fragment', 'https://user@baas.musematic.ai']) {
+    const result = run('helm', ['template', 'falcone-bbx', umbrellaChart, ...args,
+      '--set-string', `global.alphaProof.apiUrl=${apiUrl}`]);
+    assertFailure(result, apiUrl);
+    assert.match(combined(result), /alphaProof.apiUrl must be an https origin/);
   }
 });
 
