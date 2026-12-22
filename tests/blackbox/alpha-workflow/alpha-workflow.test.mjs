@@ -148,6 +148,7 @@ test('ids ConfigMap is configurable, required only when enabled, and never creat
 
 test('scope initialization waits for #2219 ids.json and renders exact engine and worker scopes', async () => {
   const ids = {tenantId: 'tenant-from-seed', workspaceId: 'workspace-from-seed', flowsWorkspaceId: 'other', namedWorkspaceId: 'named', functions: {}, namedFunctionIds: {}, allowList: []};
+  assert.deepEqual(proofScope({...ids, flowsWorkspaceId: ids.workspaceId}), {tenantId: ids.tenantId, workspaceId: ids.workspaceId});
   assert.deepEqual(proofScope(ids), {tenantId: ids.tenantId, workspaceId: ids.flowsWorkspaceId});
   for (const invalid of [{}, {tenantId: 't'}, {tenantId: 't', workspaceId: ''}, {tenantId: 't', workspaceId: 'functions-only'}]) assert.throws(() => proofScope(invalid));
   for (const role of ['engine', 'worker']) {
@@ -200,13 +201,13 @@ test('refresher writes atomically with mode 0400 in Memory and retries without a
   // Synthetic response held in process memory, never written by the test.
   const accessToken = `${encode({alg:'RS256', kid:'active'})}.${encode({iss:issuer, aud:audience, exp:400})}.synthetic`;
   const events = [];
-  const config = {scope: proofScope({tenantId: 'seed-tenant', workspaceId: 'functions-workspace', flowsWorkspaceId: 'flows-workspace'}), serviceCredentialTrust: {issuer, audience, keyId: 'active'}};
+  const config = {scope: proofScope({tenantId: 'seed-tenant', workspaceId: 'functions-workspace', flowsWorkspaceId: 'functions-workspace'}), serviceCredentialTrust: {issuer, audience, keyId: 'active'}};
   const dependencies = {
     env: {KEYCLOAK_JWKS_URL: 'http://keycloak:8080/realms/in-falcone-platform/protocol/openid-connect/certs'}, now: () => 100000,
     read: async path => path === '/config/worker.json' ? JSON.stringify(config) : 'synthetic-client-secret',
     fetchImpl: async (url, request) => {
       assert.equal(url, 'http://keycloak:8080/realms/in-falcone-platform/protocol/openid-connect/token');
-      assert.equal(request.body.get('client_id'), 'sa-alpha-proof-invoker-flows-workspace');
+      assert.equal(request.body.get('client_id'), 'sa-alpha-proof-invoker-functions-workspace');
       assert.equal(request.body.get('grant_type'), 'client_credentials');
       assert.equal(request.body.get('client_secret'), 'synthetic-client-secret');
       return {ok: true, json: async () => ({access_token: accessToken, expires_in: 300})};

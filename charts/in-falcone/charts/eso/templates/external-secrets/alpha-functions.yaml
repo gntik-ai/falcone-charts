@@ -1,5 +1,5 @@
 {{- if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}
-{{- range $record := list "fetch" "component-signer" "component-signer-public" "dispatcher" }}
+{{- range $record := list "fetch" "component-signer" "component-signer-public" "execution-key" "dispatcher" }}
 ---
 apiVersion: external-secrets.io/v1beta1
 kind: ExternalSecret
@@ -16,7 +16,7 @@ spec:
     deletionPolicy: Retain
   data:
     {{- $properties := list "value" -}}
-    {{- if eq $record "component-signer" -}}{{- $properties = list "private-key" "public-key" -}}{{- end -}}
+    {{- if or (eq $record "component-signer") (eq $record "execution-key") -}}{{- $properties = list "private-key" "public-key" -}}{{- end -}}
     {{- if eq $record "component-signer-public" -}}{{- $properties = list "public-key" -}}{{- end -}}
     {{- range $property := $properties }}
     - secretKey: {{ $property }}

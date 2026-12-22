@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, createHash, sign } from 'node:crypto';
 import { readFileSync, mkdtempSync, symlinkSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { configuration, artifactDigest } from '../../../charts/in-falcone/files/alpha-functions/configure.mjs';
-import { acquire } from '../../../charts/in-falcone/files/alpha-functions/token.mjs';
-import { target } from '../../../charts/in-falcone/files/alpha-functions/relay.mjs';
+import { acquire, refresh } from '../../../charts/in-falcone/files/alpha-functions/token.mjs';
+import { target, verifyArtifact } from '../../../charts/in-falcone/files/alpha-functions/relay.mjs';
 import { render, run, assertSuccess, repoRoot, umbrellaChart, workloadPodSpecs } from '../fixtures/blackbox.mjs';
 
 const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
@@ -56,7 +56,17 @@ test('control plane admits only non-production and rereads the optional IDs dire
   assert.equal(mount.subPath, undefined);
   assert.deepEqual(cp.spec.template.spec.volumes.find(v => v.name === mount.name).configMap,
     { name: 'in-falcone-alpha-proof-ids', optional: true });
-  assert.equal(env.NATIVE_WORKER_URL, 'http://falcone-bbx-alpha-functions.falcone-bbx.svc:8080');
+  assert.equal(env.NATIVE_WORKER_URL, 'http://falcone-bbx-alpha-functions.falcone-bbx.svc:8080/v1/execute');
+  assert.equal(env.NATIVE_EXECUTION_KEY_ID, 'falcone-staging-alpha-execution-1');
+  assert.equal(env.NATIVE_EXECUTION_POOL_PROFILE, 'falcone-staging-python-alpha');
+  assert.equal(env.NATIVE_EXECUTION_MAX_LIFETIME_SECONDS, '600');
+  assert.equal(env.NATIVE_EXECUTION_KEY_PATH, '/var/run/falcone/alpha-execution/private-key');
+  const executionMount = control.volumeMounts.find(m => env.NATIVE_EXECUTION_KEY_PATH.startsWith(m.mountPath + '/'));
+  assert.equal(executionMount.readOnly, true);
+  assert.deepEqual(cp.spec.template.spec.volumes.find(v => v.name === executionMount.name).secret, {
+    secretName: 'in-falcone-alpha-functions-execution-key', defaultMode: 288, items: [{ key: 'private-key', path: 'private-key' }],
+  });
+  assert.notEqual(env.NATIVE_EXECUTION_KEY_PATH, env.FUNCTIONS_NATIVE_SIGNING_KEY_PATH);
   assert.equal(env.NATIVE_DISPATCHER_TOKEN_URL, 'https://iam.baas.musematic.ai/realms/in-falcone-platform/protocol/openid-connect/token');
   assert.equal(settings.issuer, env.NATIVE_DISPATCHER_TOKEN_URL.replace('/protocol/openid-connect/token', ''));
 });
@@ -67,7 +77,7 @@ test('production and either flag off remove all native alpha bindings', () => {
     ['--set', 'global.alphaFunctions.enabled=false'], ['--set', 'global.alphaBootstrap.enabled=false'],
   ]) {
     const result = render(umbrellaChart, [...args, ...extra]);
-    assert.doesNotMatch(result.text, /FUNCTIONS_NATIVE_ALPHA|FUNCTIONS_NATIVE_SIGNING|NATIVE_DISPATCHER_|NATIVE_WORKER_URL|alpha-functions|alpha\/functions/);
+    assert.doesNotMatch(result.text, /FUNCTIONS_NATIVE_ALPHA|FUNCTIONS_NATIVE_SIGNING|NATIVE_DISPATCHER_|NATIVE_EXECUTION_|NATIVE_WORKER_URL|alpha-functions|alpha\/functions/);
   }
   assert.doesNotMatch(render(umbrellaChart).text, /FUNCTIONS_NATIVE_ALPHA|alpha-functions/);
 });
@@ -107,6 +117,11 @@ test('credentials and private keys have only their intended containers; renderin
   assert.deepEqual(consumers('in-falcone-alpha-functions-component-signer'), [`${cp.metadata.name}/control-plane`]);
   assert.deepEqual(consumers('in-falcone-alpha-functions-fetch'), [`${pool.metadata.name}/fetch-token`, `in-falcone-alpha-proof-seed/seed`]);
   assert.deepEqual(consumers('in-falcone-alpha-functions-dispatcher').sort(), [`${cp.metadata.name}/control-plane`].sort());
+  assert.deepEqual(consumers('in-falcone-alpha-functions-execution-key'), [`${cp.metadata.name}/control-plane`]);
+  const executionSecret = named('ExternalSecret', 'alpha-functions-execution-key');
+  assert.deepEqual(executionSecret.spec.data.map(d => d.remoteRef), ['private-key', 'public-key'].map(property => ({key: 'alpha/functions/execution-key', property})));
+  const policy = objects.find(o => o.kind === 'ConfigMap' && Object.values(o.data ?? {}).some(v => v.includes('secret/data/alpha/functions/execution-key')));
+  assert.ok(policy);
   const publicSecret = named('ExternalSecret', 'alpha-functions-component-signer-public');
   assert.deepEqual(publicSecret.spec.data.map(d => d.remoteRef.property), ['public-key']);
   assert.equal(publicSecret.spec.data[0].remoteRef.key, 'alpha/functions/component-signer');
@@ -117,7 +132,7 @@ test('credentials and private keys have only their intended containers; renderin
   assert.equal(fetcher.volumeMounts.find(m => m.name === 'fetch-credential').readOnly, true);
   assert.equal(fetcher.env.find(e => e.name === 'FALCONE_FETCH_CA').value, '1');
   assert.doesNotMatch(staging.text, /^\s*-----BEGIN PRIVATE KEY-----\s*\n\s*[A-Za-z0-9+/=]+\s*\n|runtime-native-function-sentinel|runtime-tenant|runtime-workspace/m);
-  for (const record of ['fetch', 'dispatcher', 'component-signer']) {
+  for (const record of ['fetch', 'dispatcher', 'component-signer', 'execution-key']) {
     const es = named('ExternalSecret', `alpha-functions-${record}`);
     assert.equal(es.spec.target.creationPolicy, 'Orphan');
     assert.equal(es.spec.target.deletionPolicy, 'Retain');
@@ -242,7 +257,7 @@ bao() {
   fi
   [ "$2 $3" = 'put -cas=0' ] || return 1
   [ -z "\${stored[$path]:-}" ] || return 1
-  if [ "$path" = secret/alpha/functions/component-signer ]; then
+  if [ "$path" = secret/alpha/functions/component-signer ] || [ "$path" = secret/alpha/functions/execution-key ]; then
     [[ "$*" = *'private-key=@'*'public-key=@'* ]] || return 1
   fi
   stored[$path]=retained
@@ -256,7 +271,7 @@ touch() {
 `;
     const body = ('alpha_dir=' + seed.split('alpha_dir=')[1]).replace('/function-invocation/alpha', '"$D"');
     const check = `
-for record in fetch component-signer dispatcher; do
+for record in fetch component-signer execution-key dispatcher; do
   path=secret/alpha/functions/$record
   if [ "$MODE" = existing ]; then [ "\${writes[$path]:-0}" = 0 ]; else [ "\${writes[$path]}" = 1 ]; fi
 done
@@ -340,4 +355,64 @@ test('projected scripts execute through ConfigMap-style symlinks and fail closed
       assert.equal(result.stdout, '');
     }
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('fetch init retries refused and corrupt components until all digests verify', () => {
+  assertSuccess(run('python3', ['-B', 'tests/blackbox/alpha-functions/fetch_test.py']), 'component fetch retries');
+  const fetcher = pod.initContainers.find(c => c.name === 'component-fetcher');
+  assert.equal(fetcher.restartPolicy, undefined);
+  assert.equal(pod.initContainers.find(c => c.name === 'fetch-token').restartPolicy, 'Always');
+});
+
+test('fetch credential refresh survives issuer failures and bounds renewal intervals', async () => {
+  let attempts = 0;
+  const delays = [];
+  const stop = new Error('test complete');
+  await assert.rejects(refresh({ once: async () => {
+    if (++attempts === 1) throw new Error('issuer unavailable');
+    return 60000;
+  }, wait: async delay => { delays.push(delay); if (delays.length === 2) throw stop; } }), error => error === stop);
+  assert.deepEqual(delays, [5000, 60000]);
+});
+
+test('artifact verification accepts the pinned Rust signing_message wire format', () => {
+  // Independent literal encoding of Provenance and DOMAIN from artifact_signature.rs
+  // at d7ced5210902eea6ceb76faa2b6eebbceda5c248, L7, L11-L17, L36-L40:
+  // https://github.com/gntik-ai/falcone-serverless/blob/d7ced5210902eea6ceb76faa2b6eebbceda5c248/worker/src/artifact_signature.rs#L7-L40
+  // Do not build these bytes with JSON.stringify: this guards field order,
+  // compact serialization, the NUL domain separator, and Vec<u8> evidence.
+  const message = Buffer.from('falcone.function-artifact.v1\0{"version":1,"revision":"wire-contract","artifact_digest":"sha256:4318813560126f8538e43205074c67aa0f52328ce37c59a1048c05c023bdd467","source_digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","builder":"fixture-builder"}');
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const digest = 'sha256:4318813560126f8538e43205074c67aa0f52328ce37c59a1048c05c023bdd467';
+  // Evidence object order deliberately differs from the signed Rust struct order.
+  const evidence = { key_id: 'fixture-key', signature: [...sign(null, message, privateKey)],
+    provenance: { builder: 'fixture-builder', source_digest: `sha256:${'a'.repeat(64)}`,
+      artifact_digest: digest, revision: 'wire-contract', version: 1 } };
+  assert.equal(verifyArtifact(Buffer.from('public artifact fixture'), evidence, digest,
+    { signingKeyId: 'fixture-key', signingBuilder: 'fixture-builder' },
+    publicKey.export({ format: 'pem', type: 'spki' })), true);
+});
+
+test('readiness requires component signature and builder verification through the loopback relay', () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const pem = publicKey.export({ format: 'pem', type: 'spki' });
+  const raw = Buffer.from('public artifact fixture');
+  const digest = `sha256:${createHash('sha256').update(raw).digest('hex')}`;
+  const provenance = { version: 1, revision: 'seed-revision', artifact_digest: digest,
+    source_digest: `sha256:${'a'.repeat(64)}`, builder: settings.signingBuilder };
+  const evidence = { key_id: settings.signingKeyId, provenance,
+    signature: [...sign(null, Buffer.concat([Buffer.from('falcone.function-artifact.v1\0'), Buffer.from(JSON.stringify(provenance))]), privateKey)] };
+  assert.equal(verifyArtifact(raw, evidence, digest, settings, pem), true);
+  for (const invalid of [
+    { ...evidence, signature: Array(64).fill(0) },
+    { ...evidence, key_id: 'untrusted' },
+    { ...evidence, provenance: { ...provenance, builder: 'other' } },
+    { ...evidence, provenance: { ...provenance, extra: true } },
+    { ...evidence, provenance: { ...provenance, source_digest: 'invalid' } },
+    { ...evidence, signature: [256, ...evidence.signature.slice(1)] },
+  ]) assert.equal(verifyArtifact(raw, invalid, digest, settings, pem), false);
+  assert.equal(verifyArtifact(Buffer.from('tampered'), evidence, digest, settings, pem), false);
+  const relay = pod.initContainers.find(c => c.name === 'tls-relay');
+  for (const name of ['artifacts', 'component-public']) assert.equal(relay.volumeMounts.find(m => m.name === name).readOnly, true);
+  assert.equal(target('GET', `/internal/verify/${digest}`, settings), null, 'verification is never forwarded upstream');
 });

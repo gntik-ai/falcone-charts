@@ -24,7 +24,7 @@ The pool follows falcone-serverless
 [deploy/alpha](https://github.com/gntik-ai/falcone-serverless/tree/main/deploy/alpha)
 README, `render.py` and `sizing.json`, including its 1 GiB memory/cache floors,
 probes, security context, ports and worker configuration version 2.
-The vendored `files/alpha-functions/fetch.py` is a verbatim, byte-for-byte copy of
+The vendored `files/alpha-functions/fetch.py` was originally copied from
 [`deploy/alpha/fetch.py` at falcone-serverless revision
 `d7ced5210902eea6ceb76faa2b6eebbceda5c248`](https://github.com/gntik-ai/falcone-serverless/blob/d7ced5210902eea6ceb76faa2b6eebbceda5c248/deploy/alpha/fetch.py)
 (Git blob `987fef2e7d71ba213c576d39356d354795541581`). Its Python image is the public
@@ -33,13 +33,14 @@ the pool. Nothing runs upstream `render.py` during chart rendering or sync.
 
 ## Custody and settings
 
-The [credential bootstrap](alpha-credential-bootstrap.md) adds exactly three
+The [credential bootstrap](alpha-credential-bootstrap.md) adds four
 create-only records when the native flag is enabled:
 
 | OpenBao path (under `secret`) | ExternalSecret / target Secret suffix | Properties and consumers |
 | --- | --- | --- |
 | `alpha/functions/fetch` | `alpha-functions-fetch` / `in-falcone-alpha-functions-fetch` | `value`: 64 lowercase hex characters, no newline; pool token init and #121 seed only |
 | `alpha/functions/component-signer` | `alpha-functions-component-signer` / `in-falcone-alpha-functions-component-signer` | `private-key` PKCS#8 PEM and `public-key` SPKI PEM; private projection on control-plane only |
+| `alpha/functions/execution-key` | `alpha-functions-execution-key` / `in-falcone-alpha-functions-execution-key` | Ed25519 PKCS#8/SPKI pair; private projection on control-plane only |
 | `alpha/functions/dispatcher` | `alpha-functions-dispatcher` / `in-falcone-alpha-functions-dispatcher` | `value`: 64 lowercase hex characters, no newline; control-plane and realm bootstrap reconciliation only |
 
 `alpha-functions-component-signer-public` delivers only `public-key` to a separate
@@ -109,9 +110,20 @@ and converts the public SPKI key to the documented 32-byte trust-root JSON.
 The token init reads the fetch secret from its mounted file, obtains a token
 from internal Keycloak's platform realm, and writes only the token to a
 memory-backed emptyDir. Only the fetch init reads that token. Neither the worker
-nor control-plane receives the fetch secret or token volume. Finally upstream
-fetch.py retrieves the scoped component and signature through the relay. The
-worker verifies artifact digest, signature and builder itself.
+nor control-plane receives the fetch secret or token volume. Finally fetch.py retrieves each scoped component and signature through the relay.
+It checks the digest and asks the loopback relay to verify the detached Ed25519
+signature and builder against the public component signer, using the pinned
+worker's domain-separated provenance format. The relay mounts artifacts and
+that public key read-only. Failed download, digest or provenance checks remove
+the pair and retry every 30 seconds with a fixed, credential-free diagnostic.
+Init cannot complete until every listed component verifies. The worker also
+verifies digest, signature, builder and request revision when invoked.
+
+The fetch-token init is a native sidecar: it atomically refreshes its token at
+most every 60 seconds and retries issuer failures every 5 seconds. Each fetch
+attempt rereads that token, so a pool waiting across the closed Python window
+can recover without a pod restart. Neither response bodies nor credentials are
+logged.
 
 NetworkPolicy admits execution port 8080 only from the control-plane's exact
 pod labels and release namespace. Pool egress permits only cluster DNS,
@@ -136,3 +148,33 @@ establish deployed readiness or successful invocation.
 Rollback by reverting or disabling `global.alphaFunctions.enabled`. Argo removes
 the pool and native settings; retained OpenBao records and ESO target Secrets
 remain for reuse, and Keycloak clients are not automatically deleted.
+
+## Issue #134 findings and administrator handoff
+
+The control plane sets `NATIVE_EXECUTION_KEY_ID=falcone-staging-alpha-execution-1`,
+`NATIVE_EXECUTION_KEY_PATH=/var/run/falcone/alpha-execution/private-key`,
+`NATIVE_EXECUTION_POOL_PROFILE=falcone-staging-python-alpha` (the worker's
+`pool_id`) and `NATIVE_EXECUTION_MAX_LIFETIME_SECONDS=600` (its maximum wall-clock
+budget). This separate execution-key Secret is mounted read-only. The worker
+accepts verified execution claims, not the signed credential; its dispatcher
+trust remains the configured Keycloak issuer and worker audience. No execution
+public-key mount is required by the pinned worker. `NATIVE_WORKER_URL` ends in
+`/v1/execute`; repository search found no other runtime consumer requiring the
+bare origin.
+
+`alpha-workflow/configure.mjs` and `proofScope` already use `flowsWorkspaceId`
+directly. The invoker derives its client ID from that scope. Setting
+`flowsWorkspaceId = workspaceId` therefore selects the existing functions
+workspace for both configuration and `sa-alpha-proof-invoker-<workspaceId>`;
+no implementation change is needed. Tests cover this shared-workspace case.
+The proof credential projection reuses `functions/operator` and `functions/test`
+for the `flows` and `flows-test` JSON entries, without creating accounts or records.
+
+The pool remains in wave 6, after the seed's wave 5. An unready pool cannot
+hold the seed's wave. Before 2026-12-28, expect bounded retry logs and an unready
+pool while component upload/fetch is refused. From 2026-12-28, verify successful
+fetch and signature checks before readiness, then invoke a native Function and
+check that admission no longer refuses `GW_ADMISSION_UNAVAILABLE`.
+After merge the administrator syncs falcone-staging with prune false. These are
+post-deployment checks, not claims established by local tests. Rollback: revert
+the merge.

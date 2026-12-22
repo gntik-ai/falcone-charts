@@ -409,7 +409,11 @@ spec:
             - {name: FUNCTIONS_NATIVE_SIGNING_KEY_ID, value: {{ .Values.global.alphaFunctions.signingKeyId | quote }}}
             - {name: FUNCTIONS_NATIVE_SIGNING_BUILDER, value: {{ .Values.global.alphaFunctions.signingBuilder | quote }}}
             - {name: FUNCTIONS_NATIVE_ARTIFACT_BUCKET, value: {{ .Values.global.alphaFunctions.artifactBucket | quote }}}
-            - {name: NATIVE_WORKER_URL, value: "http://{{ .Release.Name }}-alpha-functions.{{ .Release.Namespace }}.svc:8080"}
+            - {name: NATIVE_WORKER_URL, value: "http://{{ .Release.Name }}-alpha-functions.{{ .Release.Namespace }}.svc:8080/v1/execute"}
+            - {name: NATIVE_EXECUTION_KEY_ID, value: falcone-staging-alpha-execution-1}
+            - {name: NATIVE_EXECUTION_KEY_PATH, value: /var/run/falcone/alpha-execution/private-key}
+            - {name: NATIVE_EXECUTION_POOL_PROFILE, value: falcone-staging-python-alpha}
+            - {name: NATIVE_EXECUTION_MAX_LIFETIME_SECONDS, value: "600"}
             - {name: NATIVE_DISPATCHER_TOKEN_URL, value: "{{ include "in-falcone.alphaFunctions.issuer" . }}/protocol/openid-connect/token"}
             - {name: NATIVE_DISPATCHER_CLIENT_ID, value: falcone-native-dispatcher}
             - {name: NATIVE_DISPATCHER_SECRET_FILE, value: /var/run/falcone/alpha-dispatcher/value}
@@ -569,6 +573,7 @@ spec:
           volumeMounts:
             {{- if $alphaFunctions }}
             - {name: alpha-function-ids, mountPath: /var/run/falcone/alpha-ids, readOnly: true}
+            - {name: alpha-execution-key, mountPath: /var/run/falcone/alpha-execution, readOnly: true}
             - {name: alpha-component-signer, mountPath: /var/run/falcone/alpha-component, readOnly: true}
             - {name: alpha-function-dispatcher, mountPath: /var/run/falcone/alpha-dispatcher, readOnly: true}
             {{- end }}
@@ -749,6 +754,11 @@ spec:
           configMap:
             name: {{ .Values.global.alphaWorkflow.idsConfigMap | quote }}
             optional: true
+        - name: alpha-execution-key
+          secret:
+            secretName: in-falcone-alpha-functions-execution-key
+            defaultMode: 0440
+            items: [{key: private-key, path: private-key}]
         - name: alpha-component-signer
           secret:
             secretName: in-falcone-alpha-functions-component-signer

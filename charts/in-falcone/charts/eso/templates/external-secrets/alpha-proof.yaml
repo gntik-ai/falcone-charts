@@ -59,7 +59,7 @@ spec:
       data:
         credentials.json: '{{ `{{ dict "functions" (dict "clientId" .functionsClientId "clientSecret" .functionsClientSecret "tokenEndpoint" .functionsTokenEndpoint) "functions-test" (dict "clientId" .functionsTestClientId "clientSecret" .functionsTestClientSecret "tokenEndpoint" .functionsTestTokenEndpoint) "dry-run" (dict "clientId" .dryRunClientId "clientSecret" .dryRunClientSecret "tokenEndpoint" .dryRunTokenEndpoint) "flows" (dict "clientId" .flowsClientId "clientSecret" .flowsClientSecret "tokenEndpoint" .flowsTokenEndpoint) "flows-test" (dict "clientId" .flowsTestClientId "clientSecret" .flowsTestClientSecret "tokenEndpoint" .flowsTestTokenEndpoint) | toJson }}` }}'
   data:
-    {{- range $prefix, $record := dict "functions" "functions/operator" "functionsTest" "functions/test" "dryRun" "dry-run/operator" "flows" "flows/operator" "flowsTest" "flows/test" }}
+    {{- range $prefix, $record := dict "functions" "functions/operator" "functionsTest" "functions/test" "dryRun" "dry-run/operator" "flows" "functions/operator" "flowsTest" "functions/test" }}
     {{- range $property := list "clientId" "clientSecret" "tokenEndpoint" }}
     - secretKey: {{ printf "%s%s" $prefix (title $property) }}
       remoteRef:
