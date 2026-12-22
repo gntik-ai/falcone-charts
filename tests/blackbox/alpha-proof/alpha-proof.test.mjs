@@ -185,7 +185,7 @@ test('OpenBao auth uses its restricted identity, memory token and a sanitized fa
   };
   await authenticate(dependencies);
   assert.deepEqual(written,['/auth/token','synthetic-token',{mode:0o400,flag:'wx'}]);
-  await assert.rejects(authenticate({...dependencies,request:async () => {throw new Error('sensitive-detail');}}),{message:'ALPHA_PROOF_BAO_AUTH_FAILED'});
+  await assert.rejects(authenticate({...dependencies,request:async () => ({ok:false,status:403})}),{message:'ALPHA_PROOF_BAO_AUTH_FAILED'});
   assert.equal(job('seed').spec.template.spec.volumes.find(v => v.name === 'auth').emptyDir.medium,'Memory');
 });
 

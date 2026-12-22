@@ -56,6 +56,14 @@ The seed uses these mounted files, supplied through OpenBao/ESO:
 | `ALPHA_PROOF_FUNCTIONS_FETCH_SECRET_FILE` | Existing `in-falcone-alpha-functions-fetch`, key `value` |
 | `ALPHA_PROOF_BAO_TOKEN_FILE` | Short-lived Kubernetes-auth token for `alpha-proof-seed`, delivered through memory-backed emptyDir by a Falcone-image init container |
 
+The OpenBao login init container retries transport failures and HTTP 429/5xx
+responses for a total budget of 120 seconds, including requests and waits.
+Backoff waits are 1, 2, 4, 8, then 15 seconds, capped by the remaining budget;
+each request is limited to 30 seconds or the remaining budget. Other HTTP
+failures are not retried. This lets a new pod wait for NetworkPolicy propagation.
+Final failure prints only `ALPHA_PROOF_BAO_AUTH_FAILED`, with no upstream error
+or token. A successful login writes the memory-backed token file once.
+
 The OpenBao bootstrap reconciles that role on installs and upgrades. Its policy
 is restricted to read/create/update on the six exact seeded credential paths;
 the seed itself uses CAS zero and never rotates an existing record. No generator
