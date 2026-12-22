@@ -30,10 +30,50 @@ the sync before the native pool starts. Hooks retain their logs until the next
 sync replaces them; each has `backoffLimit: 0` so a partial failed journey is
 left for inspection rather than retried automatically.
 
+## Flows rehearsal before the Python window
+
+`global.alphaProof.flowsRehearsal` defaults to false and is enabled only in
+`values/staging-argocd.yaml`. It adds `in-falcone-alpha-proof-flows-rehearsal`,
+a plain Job in sync wave **6**, with its own ServiceAccount, Role and RoleBinding.
+It runs `run flows-rehearsal` with the flows proof's image, environment, trust
+init container, mounts and security settings. Its pod uses the flows network
+policy label to reach the engine. Only this Job has
+`Force=true,Replace=true`, allowing a later image to replace the finished Job;
+it has `backoffLimit: 0` and no Argo hook annotations.
+
+After the staging sync has applied the ordinary resources, an administrator can
+start it without rerunning the seed or PostSync proofs using a selective sync:
+
+```sh
+argocd app sync falcone-staging \
+  --resource batch:Job:in-falcone-alpha-proof-flows-rehearsal \
+  --resource external-secrets.io:ExternalSecret:alpha-proof-credentials \
+  --resource :ServiceAccount:in-falcone-alpha-proof-flows-rehearsal \
+  --resource rbac.authorization.k8s.io:Role:in-falcone-alpha-proof-flows-rehearsal \
+  --resource rbac.authorization.k8s.io:RoleBinding:in-falcone-alpha-proof-flows-rehearsal
+```
+
+Selective sync skips hooks. The shared `in-falcone-alpha-proof-settings`
+ConfigMap, `in-falcone-alpha-proof-database`, workflow facade key, workflow engine
+TLS certificate must already be present from the earlier staging resources,
+along with the OpenBao client CA supplied by TLS bootstrap. None of these mounts
+requires a successful seed. The selected
+ExternalSecret projects the existing seeded credential records. Check that it is
+Ready and that the engine is reachable before inspecting the Job's logs.
+The Falcone image must include the companion `flows-rehearsal` journey.
+
+This rehearsal does **not** constitute the proof and does not depend on the
+Python window. It leaves the seed, flows and python-functions hooks, their waves
+and the Python allowance unchanged. Evidence uses its own
+`alpha-proof-flows-rehearsal-<pod UID>` ConfigMap prefix. Verify the limited sync
+has no missing mounts and the logs identify `flows-rehearsal`; retain the real
+proof runs for the Python window. Disable `global.alphaProof.flowsRehearsal` or
+revert the change to stop rendering the rehearsal resources.
+
 ## Inputs and custody
 
 `global.alphaProof.apiUrl` sets `FUNCTIONS_MIGRATION_API_URL` for the seed and
-both proof Jobs. It must be an HTTPS origin (optionally with a port), with no
+all proof and rehearsal Jobs. It must be an HTTPS origin (optionally with a port), with no
 path, trailing slash, query, fragment or credentials; invalid values fail rendering
 when proof Jobs are enabled. Unset or empty, it defaults to
 `https://<publicSurface.hostnames.api>`. The falcone-staging values set
@@ -92,7 +132,7 @@ role (`platform/postgresql`), projected by `alpha-proof-database`; no new databa
 superuser is introduced. Artifact reads use existing `platform-s3-credentials`
 (`in-falcone-storage`) from OpenBao, and the same S3 endpoint and artifact bucket
 as control-plane. The functions proof can reach the pool's readiness port and
-the S3 gateway. The flows proof alone mounts the workflow facade private key
+the S3 gateway. The flows proof and rehearsal mount the workflow facade private key
 and the engine's public TLS certificate, using the executor's existing
 `FLOWS_NATIVE_*` identity and JWT configuration. It can reach the engine's HTTPS
 port. Proofs receive the public HTTPS API origin from `publicSurface.hostnames.api`.

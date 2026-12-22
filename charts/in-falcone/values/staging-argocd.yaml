@@ -1,3 +1,7 @@
+global:
+  alphaProof:
+    flowsRehearsal: true
+
 # Argo CD-managed staging image pins (gntik-ai/falcone#1027, falcone-charts#46/#47).
 #
 # The falcone-staging Argo CD Application renders values/staging.yaml, then
