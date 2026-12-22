@@ -3,3 +3,5 @@
 /.alpha-tests*.log
 /.issue-120-*.log
 /.native-tests.log
+__pycache__/
+*.pyc

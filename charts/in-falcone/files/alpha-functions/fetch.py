@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-shot scoped Falcone component fetch. Never logs response or credential data."""
+"""Retrying scoped Falcone component fetch. Never logs response or credential data."""
 import hashlib
 import http.client
 import json
@@ -10,6 +10,7 @@ import signal
 import shutil
 import ssl
 import tempfile
+import time
 from urllib.parse import quote, urlsplit
 
 MAX_COMPONENT = 64 * 1024 * 1024
@@ -61,6 +62,20 @@ def download(address, token, limit, destination, context=None):
         connection.close()
 
 
+def verify_artifact(endpoint, digest, context=None):
+    # The loopback relay uses Node's established Ed25519 verifier and the same
+    # public component signer as the worker. No credential leaves this process.
+    url = urlsplit(endpoint)
+    connection = http.client.HTTPSConnection(url.hostname, url.port or 443,
+                                              timeout=15, context=context)
+    try:
+        connection.request('GET', '/internal/verify/' + digest)
+        if connection.getresponse().status != 204:
+            raise ValueError('artifact verification refused')
+    finally:
+        connection.close()
+
+
 def fetch_one(endpoint, token, entry, directory, context=None):
     digest = entry['digest']
     if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest):
@@ -84,9 +99,11 @@ def fetch_one(endpoint, token, entry, directory, context=None):
                 raise ValueError('digest mismatch')
             with signature.open('wb') as output:
                 download(url + '.signature.json', token, MAX_SIGNATURE, output, context)
-            # The worker remains responsible for all evidence and trust verification.
+            # Publish only while init owns the directory, then verify provenance.
+            # Refusals remove both files before the bounded retry.
             os.replace(signature, targets[1])
             os.replace(component, targets[0])
+            verify_artifact(endpoint, digest, context)
     except BaseException:
         for path in targets:
             path.unlink(missing_ok=True)
@@ -95,7 +112,7 @@ def fetch_one(endpoint, token, entry, directory, context=None):
 
 def main():
     def stop(*_):
-        raise SystemExit(0)
+        raise SystemExit(1)
     signal.signal(signal.SIGTERM, stop)
     directory = Path('/var/lib/falcone/artifacts')
     try:
@@ -108,21 +125,33 @@ def main():
         url = urlsplit(endpoint)
         if url.scheme != 'https' or not url.hostname or url.username or url.password or url.query or url.fragment or url.path not in ('', '/'):
             raise ValueError('invalid endpoint')
-        token = Path('/etc/falcone/fetch-credential/token').read_text().strip()
-        if not token or any(char.isspace() for char in token):
-            raise ValueError('invalid credential')
         entries = json.loads(Path('/etc/falcone/components/components.json').read_text())
         if not isinstance(entries, list):
             raise ValueError('invalid list')
         context = ssl.create_default_context(cafile='/etc/falcone/fetch-ca/ca.pem') if os.environ.get('FALCONE_FETCH_CA') else None
     except Exception:
-        print('component fetch configuration refused; pool starts without artifacts', flush=True)
-        return
-    for entry in entries:
-        try:
-            fetch_one(endpoint, token, entry, directory, context)
-        except Exception:
-            print('component fetch failed; artifact unavailable', flush=True)
+        print('component fetch configuration refused; pool remains unready', flush=True)
+        raise SystemExit(1) from None
+    fetch_all(endpoint, entries, directory, context)
+
+
+def fetch_all(endpoint, entries, directory, context=None, wait=time.sleep, read_token=None):
+    read_token = read_token or (lambda: Path('/etc/falcone/fetch-credential/token').read_text().strip())
+    for index, entry in enumerate(entries):
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                # The token refresher replaces this file while the window is closed.
+                token = read_token()
+                if not token or any(char.isspace() for char in token):
+                    raise ValueError('invalid credential')
+                fetch_one(endpoint, token, entry, directory, context)
+                break
+            except Exception:
+                print(f'component {index + 1}/{len(entries)} fetch attempt {attempt} failed; pool remains unready; retrying in 30 seconds', flush=True)
+                wait(30)
+    print('all listed components fetched and verified', flush=True)
 
 
 if __name__ == '__main__':

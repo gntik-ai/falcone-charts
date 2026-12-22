@@ -170,6 +170,8 @@ spec:
           volumeMounts:
             - {name: settings, mountPath: /settings, readOnly: true}
             - {name: tls, mountPath: /tls, readOnly: true}
+            - {name: artifacts, mountPath: /artifacts, readOnly: true}
+            - {name: component-public, mountPath: /public, readOnly: true}
         - name: configure
           image: {{ include "in-falcone.alphaWorkflow.engineImage" . }}
           command: [node, /settings/configure.mjs]
@@ -183,8 +185,13 @@ spec:
             - {name: components, mountPath: /components}
             - {name: roots, mountPath: /roots}
         - name: fetch-token
+          restartPolicy: Always
           image: {{ include "in-falcone.alphaWorkflow.engineImage" . }}
-          command: [node, /settings/token.mjs]
+          command: [node, /settings/token.mjs, --refresh]
+          startupProbe:
+            exec: {command: [node, -e, "require('node:fs').accessSync('/credential/token')"]}
+            periodSeconds: 2
+            failureThreshold: 60
           resources: {requests: {cpu: 100m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
           securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
           volumeMounts:

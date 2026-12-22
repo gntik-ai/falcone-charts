@@ -1,6 +1,7 @@
 import { createServer } from 'node:https';
 import { request } from 'node:http';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { createHash, createPublicKey, verify } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 export function target(method, path, settings) {
@@ -10,9 +11,42 @@ export function target(method, path, settings) {
     return settings.controlPlane;
   return null;
 }
+// Pinned worker contract: DOMAIN (L7), ordered Provenance (L11-L17),
+// Evidence.signature: Vec<u8> (L21-L25), signing_message (L36-L40):
+// https://github.com/gntik-ai/falcone-serverless/blob/d7ced5210902eea6ceb76faa2b6eebbceda5c248/worker/src/artifact_signature.rs#L7-L40
+export function verifyArtifact(raw, evidence, digest, settings, publicPem) {
+  const fields = (value, names) => value && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).sort().join(',') === names.split(',').sort().join(',');
+  if (!fields(evidence, 'key_id,provenance,signature') || evidence.key_id !== settings.signingKeyId) return false;
+  const p = evidence.provenance;
+  if (!fields(p, 'version,revision,artifact_digest,source_digest,builder') || p.version !== 1
+    || typeof p.revision !== 'string' || !p.revision || p.artifact_digest !== digest
+    || !/^sha256:[a-f0-9]{64}$/.test(p.source_digest) || !settings.signingBuilder || p.builder !== settings.signingBuilder
+    || `sha256:${createHash('sha256').update(raw).digest('hex')}` !== digest
+    || !Array.isArray(evidence.signature) || evidence.signature.length !== 64
+    || !evidence.signature.every(b => Number.isInteger(b) && b >= 0 && b <= 255)) return false;
+  const key = createPublicKey(publicPem);
+  if (key.asymmetricKeyType !== 'ed25519') return false;
+  const message = Buffer.concat([Buffer.from('falcone.function-artifact.v1\0'), Buffer.from(JSON.stringify({
+    version: p.version, revision: p.revision, artifact_digest: p.artifact_digest, source_digest: p.source_digest, builder: p.builder,
+  }))]);
+  return verify(null, message, key, Buffer.from(evidence.signature));
+}
 export function serve() {
   const settings = JSON.parse(readFileSync('/settings/settings.json', 'utf8'));
   return createServer({ key: readFileSync('/tls/tls.key'), cert: readFileSync('/tls/tls.crt') }, (req, res) => {
+    const verification = /^\/internal\/verify\/(sha256:[a-f0-9]{64})$/.exec(req.url);
+    if (req.method === 'GET' && verification) {
+      let valid = false;
+      try {
+        const digest = verification[1];
+        const base = `/artifacts/${digest.slice(7)}`;
+        if (statSync(`${base}.wasm`).size > 64 * 1024 * 1024 || statSync(`${base}.signature.json`).size > 16 * 1024) throw new Error('size refused');
+        valid = verifyArtifact(readFileSync(`${base}.wasm`), JSON.parse(readFileSync(`${base}.signature.json`, 'utf8')),
+          digest, settings, readFileSync('/public/public-key'));
+      } catch { /* Never log evidence or exception details. */ }
+      res.writeHead(valid ? 204 : 422); res.end(); return;
+    }
     const origin = target(req.method, req.url, settings);
     if (!origin) { res.writeHead(404); res.end(); return; }
     const url = new URL(origin);

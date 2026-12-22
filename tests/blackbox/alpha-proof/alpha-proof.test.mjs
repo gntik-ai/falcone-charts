@@ -205,9 +205,14 @@ test('ESO renders one credentials JSON from exactly the seeded records, without 
   assert.equal(wave(es), 6);
   assert.equal(es.spec.target.template.engineVersion, 'v2');
   const paths = [...new Set(es.spec.data.map(d => d.remoteRef.key))].sort();
-  assert.deepEqual(paths, ['dry-run/operator','flows/operator','flows/test','functions/operator','functions/test'].map(p => `alpha/proofs/${p}`).sort());
+  assert.deepEqual(paths, ['dry-run/operator','functions/operator','functions/test'].map(p => `alpha/proofs/${p}`).sort());
   assert.equal(es.spec.data.length, 15);
-  for (const path of paths) assert.deepEqual(es.spec.data.filter(d => d.remoteRef.key === path).map(d => d.remoteRef.property), ['clientId','clientSecret','tokenEndpoint']);
+  for (const prefix of ['functions', 'functionsTest', 'dryRun', 'flows', 'flowsTest']) {
+    const entries = es.spec.data.filter(d => d.secretKey.startsWith(prefix) && (prefix !== 'functions' || !d.secretKey.startsWith('functionsTest')) && (prefix !== 'flows' || !d.secretKey.startsWith('flowsTest')));
+    assert.deepEqual(entries.map(d => d.remoteRef.property), ['clientId','clientSecret','tokenEndpoint']);
+    const record = prefix === 'dryRun' ? 'dry-run/operator' : prefix.endsWith('Test') ? 'functions/test' : 'functions/operator';
+    assert.ok(entries.every(d => d.remoteRef.key === `alpha/proofs/${record}`));
+  }
   const template = es.spec.target.template.data['credentials.json'];
   for (const key of ['functions','functions-test','dry-run','flows','flows-test']) assert.ok(template.includes(`"${key}"`));
   assert.deepEqual(JSON.parse(named('ConfigMap','in-falcone-alpha-proof-settings').data['settings.json']), {});
@@ -216,6 +221,13 @@ test('ESO renders one credentials JSON from exactly the seeded records, without 
   assert.equal(seed.spec.template.spec.containers[0].env.find(e => e.name === 'ALPHA_PROOF_IDS_CONFIGMAP').value, 'custom-ids');
   const credentials = custom.objects.find(o => o.kind === 'ExternalSecret' && o.metadata.name === 'alpha-proof-credentials');
   assert.ok(credentials.spec.data.every(d => d.remoteRef.key.startsWith('custom/proofs/')));
+});
+
+test('native alpha disabled preserves the absence of alpha-proof credentials', () => {
+  // alphaProof.enabled also requires alphaFunctions.enabled.
+  const disabled = render(umbrellaChart, [...args, '--set', 'global.alphaFunctions.enabled=false']);
+  assert.equal(disabled.objects.some(o => o.kind === 'ExternalSecret'
+    && o.metadata.name === 'alpha-proof-credentials'), false);
 });
 
 test('seed RBAC grants only get on its ids ConfigMap and namespaced create', () => {

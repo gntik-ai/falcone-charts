@@ -550,7 +550,7 @@ for (const alphaEnabled of [alphaBootstrapEnabled, !alphaBootstrapEnabled]) {
         .map((name) => `ExternalSecret/in-falcone-staging/alpha-workflow-${name}`)
       : []
     const nativeNames = alphaEnabled && readYaml(stagingValues).global?.alphaFunctions?.enabled
-      ? ['fetch', 'component-signer', 'component-signer-public', 'dispatcher']
+      ? ['fetch', 'component-signer', 'component-signer-public', 'execution-key', 'dispatcher']
         .map((name) => `ExternalSecret/in-falcone-staging/alpha-functions-${name}`)
       : []
     const proofNames = nativeNames.length && readYaml(stagingValues).global?.alphaProof?.enabled

@@ -13,7 +13,7 @@ path "secret/data/alpha/workflow/{{ $record }}" {
 }
 {{ end }}
 {{- if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}
-{{ range $record := list "fetch" "component-signer" "dispatcher" }}
+{{ range $record := list "fetch" "component-signer" "execution-key" "dispatcher" }}
 path "secret/data/alpha/functions/{{ $record }}" {
   capabilities = ["read"]
 }
