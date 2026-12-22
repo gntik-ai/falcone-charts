@@ -147,6 +147,7 @@ spec:
             {{- if eq $journey "python-functions" }}
             - {name: FUNCTIONS_NATIVE_ALPHA, value: "true"}
             - {name: FUNCTIONS_INSTALLATION_SCOPE, value: non-production}
+            - {name: FUNCTIONS_KNATIVE_AVAILABLE, value: {{ $p.knativeAvailable | quote }}}
             - {name: STORAGE_S3_ENDPOINT, value: "{{ $.Values.controlPlane.coreServices.storageS3Scheme }}://{{ $.Release.Name }}-seaweedfs-s3:{{ $.Values.controlPlane.coreServices.storageS3Port }}"}
             - name: STORAGE_S3_ACCESS_KEY
               valueFrom: {secretKeyRef: {name: in-falcone-storage, key: s3_access_key}}
