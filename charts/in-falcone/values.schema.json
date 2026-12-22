@@ -309,6 +309,7 @@
           "properties": {
             "enabled": { "type": "boolean" },
             "argoApplication": { "type": "string" },
+            "apiUrl": { "type": "string", "description": "Optional HTTPS origin for all alpha-proof Jobs; defaults to the public API hostname." },
             "baoPath": { "type": "string", "pattern": "^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$" },
             "componentOciDigest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" }
           }

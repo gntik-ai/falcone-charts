@@ -32,6 +32,14 @@ left for inspection rather than retried automatically.
 
 ## Inputs and custody
 
+`global.alphaProof.apiUrl` sets `FUNCTIONS_MIGRATION_API_URL` for the seed and
+both proof Jobs. It must be an HTTPS origin (optionally with a port), with no
+path, trailing slash, query, fragment or credentials; invalid values fail rendering
+when proof Jobs are enabled. Unset or empty, it defaults to
+`https://<publicSurface.hostnames.api>`. The falcone-staging values set
+`https://baas.musematic.ai`, where staging serves the API. This override does not
+change routing for the public API hostname.
+
 The seed's ids ConfigMap name comes from `global.alphaWorkflow.idsConfigMap`
 (default `in-falcone-alpha-proof-ids`). The seed creates it through the Kubernetes
 API. Its ServiceAccount can only get that name and create namespaced ConfigMaps.

@@ -1,6 +1,7 @@
 global:
   alphaProof:
     enabled: true
+    apiUrl: https://baas.musematic.ai
     argoApplication: falcone-staging
   alphaFunctions:
     enabled: true

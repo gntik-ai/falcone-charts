@@ -8,7 +8,8 @@ esac
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 kubectl --context "$context" -n kube-system get configmap coredns -o json >"$work/current.json"
-python3 - "$work/current.json" "$work/patch.json" <<'PY'
+python3 - "$work/current.json" "$work/patch.json" "$work/deployment-patch.json" <<'PY'
+import hashlib
 import json
 import re
 import sys
@@ -31,7 +32,12 @@ corefile, count = re.subn(r'(?m)^\.:53[ \t]*\{[ \t]*\n', lambda match: match[0] 
 if count != 1:
     raise SystemExit('expected exactly one .:53 root server in Corefile')
 Path(sys.argv[2]).write_text(json.dumps({'data': {'Corefile': corefile}}))
+# A content checksum rolls changed configuration without timestamp collisions
+# when this setup is invoked repeatedly within the same second.
+Path(sys.argv[3]).write_text(json.dumps({'spec': {'template': {'metadata': {
+    'annotations': {'falcone-kind-nip-io/corefile-checksum': hashlib.sha256(corefile.encode()).hexdigest()}
+}}}}))
 PY
 kubectl --context "$context" -n kube-system patch configmap coredns --type merge --patch-file "$work/patch.json"
-kubectl --context "$context" -n kube-system rollout restart deployment/coredns
+kubectl --context "$context" -n kube-system patch deployment coredns --type merge --patch-file "$work/deployment-patch.json"
 kubectl --context "$context" -n kube-system rollout status deployment/coredns --timeout=300s
