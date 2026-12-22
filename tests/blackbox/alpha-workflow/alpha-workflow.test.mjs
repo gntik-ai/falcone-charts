@@ -50,6 +50,38 @@ test('alpha workloads use only the recorded digests, no hooks, HTTP readiness an
   assert.equal(pod('worker').containers[0].env.find(e => e.name === 'FW_DB_RUNTIME_USER').value, 'alpha_workflow_runtime');
 });
 
+test('engine runtime password uses exactly one Secret reference and worker keeps file delivery', () => {
+  const secretName = 'in-falcone-alpha-workflow-pg-runtime';
+  const passwordInputs = role => pod(role).containers.find(c => c.name === role).env
+    .filter(e => e.name.startsWith('FW_DB_RUNTIME_PASSWORD'));
+  assert.deepEqual(passwordInputs('engine'), [{
+    name: 'FW_DB_RUNTIME_PASSWORD',
+    valueFrom: {secretKeyRef: {name: secretName, key: 'value'}},
+  }]);
+  for (const container of [...pod('engine').initContainers, ...pod('engine').containers]) {
+    assert.equal((container.volumeMounts ?? []).some(m => m.name === 'runtime'
+      || m.mountPath === '/var/run/secrets/falcone-workflow/db'), false);
+  }
+  assert.equal(pod('engine').volumes.some(v => v.secret?.secretName === secretName), false);
+  assert.deepEqual(passwordInputs('worker'), [{
+    name: 'FW_DB_RUNTIME_PASSWORD_FILE', value: '/var/run/secrets/falcone-workflow/db/value',
+  }]);
+  assert.deepEqual(pod('worker').containers.find(c => c.name === 'worker').volumeMounts
+    .find(m => m.name === 'runtime'), {
+    name: 'runtime', mountPath: '/var/run/secrets/falcone-workflow/db', readOnly: true,
+  });
+  assert.deepEqual(pod('worker').volumes.find(v => v.name === 'runtime'), {
+    name: 'runtime', secret: {secretName, defaultMode: 0o440},
+  });
+  // The chart references the externally supplied password; it never renders its payload.
+  assert.equal(named('Secret', secretName), undefined);
+  assert.doesNotMatch(staging.text, /name: FW_DB_RUNTIME_PASSWORD\s+value:/);
+  for (const role of ['engine', 'worker']) {
+    const url = new URL(pod(role).containers[0].env.find(e => e.name === 'FW_DB_RUNTIME_URL').value);
+    assert.equal(url.password, '');
+  }
+});
+
 test('all mounted chart-owned dependencies precede alpha workloads and the executor', () => {
   for (const {object, podSpec} of workloadPodSpecs(objects).filter(({object}) =>
     [migration, executor, deployment('engine'), deployment('worker')].includes(object))) {
