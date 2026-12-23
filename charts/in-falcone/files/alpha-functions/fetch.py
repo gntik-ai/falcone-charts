@@ -17,6 +17,22 @@ MAX_COMPONENT = 64 * 1024 * 1024
 MAX_SIGNATURE = 16 * 1024
 
 
+class FetchFailure(Exception):
+    def __init__(self, reason):
+        self.reason = reason
+
+
+def failure_reason(error):
+    if isinstance(error, FetchFailure):
+        return error.reason
+    # SSL errors are also OSErrors; classify them before connection failures.
+    if isinstance(error, ssl.SSLError):
+        return 'tls_error'
+    if isinstance(error, (OSError, http.client.HTTPException)):
+        return 'connection_error'
+    return 'other'
+
+
 def reset_directory(directory):
     # This emptyDir belongs exclusively to init until it completes. On an init
     # retry, discard even SIGKILL leftovers and rebuild the operator's snapshot.
@@ -36,7 +52,7 @@ def download(address, token, limit, destination, context=None):
         connection.request('GET', url.path, headers={'Authorization': 'Bearer ' + token})
         response = connection.getresponse()
         if response.status != 200:
-            raise ValueError('fetch refused')
+            raise FetchFailure(f'http_{response.status}')
         expected = response.getheader('Content-Length')
         # Both merged Falcone routes declare a length. Require it so an early
         # EOF of the evidence file cannot be mistaken for a complete transfer.
@@ -71,7 +87,7 @@ def verify_artifact(endpoint, digest, context=None):
     try:
         connection.request('GET', '/internal/verify/' + digest)
         if connection.getresponse().status != 204:
-            raise ValueError('artifact verification refused')
+            raise FetchFailure('signature_refused')
     finally:
         connection.close()
 
@@ -96,7 +112,7 @@ def fetch_one(endpoint, token, entry, directory, context=None):
             with component.open('wb') as output:
                 actual = download(url, token, MAX_COMPONENT, output, context)
             if actual != hex_digest:
-                raise ValueError('digest mismatch')
+                raise FetchFailure('digest_mismatch')
             with signature.open('wb') as output:
                 download(url + '.signature.json', token, MAX_SIGNATURE, output, context)
             # Publish only while init owns the directory, then verify provenance.
@@ -143,13 +159,17 @@ def fetch_all(endpoint, entries, directory, context=None, wait=time.sleep, read_
             attempt += 1
             try:
                 # The token refresher replaces this file while the window is closed.
-                token = read_token()
-                if not token or any(char.isspace() for char in token):
-                    raise ValueError('invalid credential')
+                try:
+                    token = read_token()
+                    if not token or any(char.isspace() for char in token):
+                        raise ValueError('invalid credential')
+                except Exception:
+                    raise FetchFailure('token_unavailable') from None
                 fetch_one(endpoint, token, entry, directory, context)
                 break
-            except Exception:
-                print(f'component {index + 1}/{len(entries)} fetch attempt {attempt} failed; pool remains unready; retrying in 30 seconds', flush=True)
+            except Exception as error:
+                reason = failure_reason(error)
+                print(f'component {index + 1}/{len(entries)} fetch attempt {attempt} failed: {reason}; pool remains unready; retrying in 30 seconds', flush=True)
                 wait(30)
     print('all listed components fetched and verified', flush=True)
 

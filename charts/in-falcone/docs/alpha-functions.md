@@ -50,7 +50,9 @@ on control-plane. The generator's create-only, completeness, race handling,
 memory-backed handoff and cleanup behavior is unchanged.
 
 The native dispatcher is a confidential, service-account-only Keycloak client,
-`falcone-native-dispatcher`, with a worker-only audience mapper and a 300-second
+`falcone-native-dispatcher`, whose `native-dispatcher.json` payload sets
+`fullScopeAllowed: false` on both create and update to exclude Keycloak's
+additional `account` audience, with a worker-only audience mapper and a 300-second
 access-token lifespan. The realm bootstrap receives a Secret environment reference as in #118, sends it
 through stdin and reconciles the mapper separately on existing clients. It adds
 no realm role. Its public token endpoint is
@@ -110,9 +112,11 @@ and the scoped component/signature paths. JWKS goes to internal Keycloak and
 component fetches go to control-plane. The worker's pinned identity CA and
 fetch.py's documented `FALCONE_FETCH_CA` use the same certificate.
 
-Next, configure waits for ids.json, refuses an unexpected artifact digest, renders
-one components.json entry plus worker.toml using the runtime tenant/workspace,
-and converts the public SPKI key to the documented 32-byte trust-root JSON.
+Next, `files/alpha-functions/configure.mjs` waits for ids.json, refuses an
+unexpected artifact digest, and renders one components.json entry plus worker.toml
+using the runtime tenant/workspace. It admits exactly `python@0.25.1`, matching
+Falcone's Python language profile and owner-matrix toolchain version, and converts
+the public SPKI key to the documented 32-byte trust-root JSON.
 The token init reads the fetch secret from its mounted file, obtains a token
 from internal Keycloak's platform realm, and writes only the token to a
 memory-backed emptyDir. Only the fetch init reads that token. Neither the worker
@@ -121,7 +125,11 @@ It checks the digest and asks the loopback relay to verify the detached Ed25519
 signature and builder against the public component signer, using the pinned
 worker's domain-separated provenance format. The relay mounts artifacts and
 that public key read-only. Failed download, digest or provenance checks remove
-the pair and retry every 30 seconds with a fixed, credential-free diagnostic.
+the pair and retry every 30 seconds. Each failed-attempt line from
+`files/alpha-functions/fetch.py` includes exactly one reason: `token_unavailable`,
+`tls_error`, `connection_error`, `http_<status>`, `digest_mismatch`,
+`signature_refused` or `other`. The diagnostic includes no URL, token, response
+body or exception text.
 Init cannot complete until every listed component verifies. The worker also
 verifies digest, signature, builder and request revision when invoked.
 
@@ -187,3 +195,19 @@ check that admission no longer refuses `GW_ADMISSION_UNAVAILABLE`.
 After merge the administrator syncs falcone-staging with prune false. These are
 post-deployment checks, not claims established by local tests. Rollback: revert
 the merge.
+
+
+## Issue #143 deployment handoff
+
+A full application sync of falcone-staging (prune false) reruns the realm
+bootstrap Job: `templates/bootstrap-job.yaml` already renders
+`argocd.argoproj.io/hook: Sync` in wave 4 and
+`helm.sh/hook-delete-policy: before-hook-creation`. Argo honors the Helm deletion
+policy, recreating the named hook before executing it. No wave or hook change
+is needed. Selective resource sync does not run hooks; use a full application
+sync for this rollout. The bootstrap's PUT updates the existing native dispatcher
+client with `fullScopeAllowed: false`, just as its POST does for a new client.
+Verify that the rerun completed and that the dispatcher token has only the worker
+audience. From 2026-12-28, verify fetch completion and an accepted native call
+with the admitted `python@0.25.1` profile. Local tests do not establish deployment
+success.

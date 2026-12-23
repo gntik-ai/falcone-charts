@@ -16,7 +16,7 @@ export function configuration(ids, settings, publicPem) {
   const worker = [
     'version = 2', 'listen_port = 8080', 'control_port = 8082', 'probe_port = 8081',
     'startup_probe_path = "/startupz"', 'readiness_probe_path = "/readyz"', 'concurrency = 1',
-    'interactive_profiles = ["python@1"]', 'default_wall_clock_ms = 300000', 'max_wall_clock_ms = 600000',
+    'interactive_profiles = ["python@0.25.1"]', 'default_wall_clock_ms = 300000', 'max_wall_clock_ms = 600000',
     'default_memory_bytes = 536870912', 'max_memory_bytes = 536870912',
     'cache_path = "/var/cache/falcone-worker"', 'artifact_path = "/var/lib/falcone/artifacts"',
     'pool_id = "falcone-staging-python-alpha"',

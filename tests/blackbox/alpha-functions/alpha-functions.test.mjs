@@ -109,7 +109,7 @@ test('runtime config binds tenant, workspace, audiences, issuer and independent 
   assert.equal(config.root.builder, env.FUNCTIONS_NATIVE_SIGNING_BUILDER);
   assert.equal(settings.signingKeyId, env.FUNCTIONS_NATIVE_SIGNING_KEY_ID);
   assert.match(config.worker, /version = 2/);
-  assert.match(config.worker, /interactive_profiles = \["python@1"\]/);
+  assert.match(config.worker, /interactive_profiles = \["python@0\.25\.1"\]/);
   assert.match(config.worker, /pool_id = "falcone-staging-python-alpha"/);
   assert.match(config.worker, /tenant = "runtime-tenant"/);
   assert.match(config.worker, /workspace = "runtime-workspace"/);
@@ -165,6 +165,7 @@ test('all mounted managed resources precede consumers and the pool follows seed 
   const bootstrap = objects.find(o => o.kind === 'Job' && o.spec.template.spec.containers.some(c => c.name === 'bootstrap'));
   assert.equal(wave(bootstrap), 4);
   assert.equal(bootstrap.metadata.annotations['argocd.argoproj.io/hook'], 'Sync');
+  assert.equal(bootstrap.metadata.annotations['helm.sh/hook-delete-policy'], 'before-hook-creation');
   const publisher = named('Job', 'in-falcone-alpha-functions-ca-publisher');
   assert.ok(wave(publisher) < wave(pool));
   for (const {object, podSpec} of workloadPodSpecs(objects)) {
@@ -237,6 +238,7 @@ test('dispatcher realm contract has one worker audience and 300 second service-a
   assert.equal(payload.clientId, env.NATIVE_DISPATCHER_CLIENT_ID);
   assert.equal(payload.clientAuthenticatorType, 'client-secret');
   assert.equal(payload.publicClient, false);
+  assert.equal(payload.fullScopeAllowed, false);
   assert.equal(payload.serviceAccountsEnabled, true);
   assert.equal(payload.standardFlowEnabled, false);
   assert.equal(payload.directAccessGrantsEnabled, false);
@@ -341,7 +343,7 @@ curl() {
       if [ "$MODE" = mapper-missing ]; then [[ "$args" = *'-X POST'* ]] || return 1; printf 201;
       else [[ "$args" = *'-X PUT'*'/mapper'* ]] || return 1; printf 204; fi
     else
-      printf '%s' "$body" | command jq -e --arg secret "$CANARY" '.secret == $secret and .attributes["access.token.lifespan"] == "300" and .serviceAccountsEnabled and (.directAccessGrantsEnabled | not)' >/dev/null
+      printf '%s' "$body" | command jq -e --arg secret "$CANARY" '.fullScopeAllowed == false and .secret == $secret and .attributes["access.token.lifespan"] == "300" and .serviceAccountsEnabled and (.directAccessGrantsEnabled | not)' >/dev/null || return 1
       if [ "$MODE" = create ]; then [[ "$args" = *'-X POST'* ]] || return 1; printf 201;
       else [[ "$args" = *'-X PUT'* ]] || return 1; printf 204; fi
     fi
@@ -435,4 +437,74 @@ test('readiness requires component signature and builder verification through th
   const relay = pod.initContainers.find(c => c.name === 'tls-relay');
   for (const name of ['artifacts', 'component-public']) assert.equal(relay.volumeMounts.find(m => m.name === name).readOnly, true);
   assert.equal(target('GET', `/internal/verify/${digest}`, settings), null, 'verification is never forwarded upstream');
+});
+
+
+test('fetch failures report only fixed reasons without credentials or endpoint details', () => {
+  const script = String.raw`
+import contextlib
+import hashlib
+import http.client
+import importlib.util
+import io
+from pathlib import Path
+import ssl
+import tempfile
+from unittest.mock import patch
+
+source = Path('charts/in-falcone/files/alpha-functions/fetch.py')
+spec = importlib.util.spec_from_file_location('fetch', source)
+fetch = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fetch)
+endpoint = 'https://private-endpoint.invalid'
+token = 'memory-only-sensitive-token'
+component = b'public component'
+entry = {'action_id': 'example', 'digest': 'sha256:' + hashlib.sha256(component).hexdigest()}
+
+class Stop(Exception):
+    pass
+
+for reason in ['http_404', 'http_401', 'connection_error', 'tls_error', 'digest_mismatch', 'signature_refused', 'token_unavailable', 'other']:
+    class Response(io.BytesIO):
+        status = int(reason[5:]) if reason.startswith('http_') else 200
+        def getheader(self, name):
+            return str(len(self.getvalue())) if name == 'Content-Length' else None
+
+    class Connection:
+        def __init__(self, *args, **kwargs):
+            pass
+        def request(self, *args, **kwargs):
+            if reason == 'connection_error':
+                raise ConnectionRefusedError(endpoint + token)
+            if reason == 'tls_error':
+                raise ssl.SSLError(endpoint + token)
+            if reason == 'other':
+                raise ValueError(endpoint + token)
+        def getresponse(self):
+            return Response(b'corrupt' if reason == 'digest_mismatch' else component)
+        def close(self):
+            pass
+
+    def read_token():
+        if reason == 'token_unavailable':
+            raise FileNotFoundError(endpoint + token)
+        return token
+
+    def stop(delay):
+        assert delay == 30
+        raise Stop()
+
+    output = io.StringIO()
+    with tempfile.TemporaryDirectory(dir='.') as directory, contextlib.redirect_stdout(output), patch.object(fetch.http.client, 'HTTPSConnection', Connection):
+        try:
+            fetch.fetch_all(endpoint, [entry], Path(directory), wait=stop, read_token=read_token)
+        except Stop:
+            pass
+        else:
+            raise AssertionError('failure must retry')
+    assert output.getvalue() == f'component 1/1 fetch attempt 1 failed: {reason}; pool remains unready; retrying in 30 seconds\n', output.getvalue()
+    assert endpoint not in output.getvalue()
+    assert token not in output.getvalue()
+`;
+  assertSuccess(run('python3', ['-B', '-c', script]), 'redacted fetch failure reasons');
 });
