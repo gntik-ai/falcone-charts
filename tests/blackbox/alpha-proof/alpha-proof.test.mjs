@@ -9,9 +9,14 @@ import {authenticate} from '../../../charts/in-falcone/files/alpha-proof/auth.mj
 import {render, run, combined, assertFailure, umbrellaChart, workloadPodSpecs} from '../fixtures/blackbox.mjs';
 const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
 const {objects, text} = render(umbrellaChart, args);
-const named = (kind, name) => objects.find(o => o.kind === kind && o.metadata.name === name);
-const job = journey => named('Job', `in-falcone-alpha-proof-${journey}`);
-const env = journey => Object.fromEntries(job(journey).spec.template.spec.containers[0].env.map(e => [e.name, e.value ?? e.valueFrom]));
+const rehearsalRender = render(umbrellaChart, [...args, '--set', 'global.alphaProof.flowsRehearsal=true']);
+const proofView = objects => {
+  const named = (kind, name) => objects.find(o => o.kind === kind && o.metadata.name === name);
+  const job = journey => named('Job', `in-falcone-alpha-proof-${journey}`);
+  const env = journey => Object.fromEntries(job(journey).spec.template.spec.containers[0].env.map(e => [e.name, e.value ?? e.valueFrom]));
+  return {named, job, env};
+};
+const {named, job, env} = proofView(objects);
 const phase = o => o.metadata.annotations?.['argocd.argoproj.io/hook'] ?? 'Sync';
 const wave = o => Number(o.metadata.annotations?.['argocd.argoproj.io/sync-wave'] ?? 0);
 const journeys = ['seed', 'flows', 'python-functions'];
@@ -20,7 +25,9 @@ const executorPod = rendered => rendered.find(o => o.kind === 'Deployment'
   && o.spec.template.spec.containers.some(c => c.name === 'control-plane-executor')).spec.template.spec;
 const executorEnv = rendered => executorPod(rendered).containers.find(c => c.name === 'control-plane-executor').env ?? [];
 
-test('flows rehearsal is a replaceable plain staging Job with the flows environment and identity permissions', () => {
+test('flows rehearsal is a replaceable plain opt-in Job with the flows environment and identity permissions', () => {
+  const {objects} = rehearsalRender;
+  const {named, job, env} = proofView(objects);
   const rehearsal = job('flows-rehearsal');
   const name = rehearsal.metadata.name;
   assert.deepEqual(rehearsal.metadata.annotations, {
@@ -54,6 +61,8 @@ test('flows rehearsal is a replaceable plain staging Job with the flows environm
 });
 
 test('rehearsal mounts exist independently of the seed, except selected credentials', () => {
+  const {objects} = rehearsalRender;
+  const {named, job} = proofView(objects);
   const pod = job('flows-rehearsal').spec.template.spec;
   for (const volume of pod.volumes) {
     if (!volume.secret && !volume.configMap) continue;
@@ -74,12 +83,12 @@ test('rehearsal mounts exist independently of the seed, except selected credenti
 });
 
 test('rehearsal is opt-in and does not change any existing proof Job or Python gate', () => {
-  const disabled = render(umbrellaChart, [...args, '--set', 'global.alphaProof.flowsRehearsal=false']);
-  assert.equal(disabled.objects.some(o => o.metadata.name.includes('flows-rehearsal')), false);
+  assert.equal(objects.some(o => o.metadata.name.includes('flows-rehearsal')), false,
+    'staging must omit the rehearsal Job and its ServiceAccount, Role and RoleBinding');
   for (const journey of journeys) {
-    assert.deepEqual(job(journey), disabled.objects.find(o => o.kind === 'Job' && o.metadata.name === job(journey).metadata.name));
+    assert.deepEqual(job(journey), rehearsalRender.objects.find(o => o.kind === 'Job' && o.metadata.name === job(journey).metadata.name));
   }
-  assert.deepEqual(objects.filter(o => !o.metadata.name.includes('flows-rehearsal')), disabled.objects);
+  assert.deepEqual(rehearsalRender.objects.filter(o => !o.metadata.name.includes('flows-rehearsal')), objects);
   for (const base of [[], ['-f', resolve(umbrellaChart, 'values/prod.yaml')],
     ['-f', resolve(umbrellaChart, 'values/staging.yaml')]]) {
     assert.equal(render(umbrellaChart, base).objects.some(o => o.metadata.name.includes('flows-rehearsal')), false);
