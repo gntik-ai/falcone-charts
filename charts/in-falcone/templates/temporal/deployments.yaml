@@ -1,3 +1,4 @@
+{{- if .Values.temporal.enabled }}
 {{- $root := . -}}
 {{- $t := .Values.temporal -}}
 {{- $temporalPodSecurity := deepCopy (default (dict) $t.podSecurityContext) -}}
@@ -162,4 +163,6 @@ spec:
             name: {{ include "in-falcone.temporal.fullname" $root }}-config
         - name: runtime
           emptyDir: {}
+{{- end }}
+
 {{- end }}

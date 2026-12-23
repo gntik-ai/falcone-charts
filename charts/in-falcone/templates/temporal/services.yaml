@@ -1,3 +1,4 @@
+{{- if .Values.temporal.enabled }}
 {{- $root := . -}}
 {{- $t := .Values.temporal -}}
 {{- $ui := include "in-falcone.temporal.uiSettings" . | fromJson -}}
@@ -55,3 +56,5 @@ spec:
       targetPort: {{ $t.ui.service.targetPort }}
       protocol: TCP
 {{- end -}}
+
+{{- end }}

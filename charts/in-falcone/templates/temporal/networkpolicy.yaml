@@ -1,3 +1,4 @@
+{{- if .Values.temporal.enabled }}
 {{- if .Values.temporal.networkPolicy.enabled }}
 {{- $root := . -}}
 {{- $t := .Values.temporal -}}
@@ -86,3 +87,5 @@ spec:
   {{- end }}
 {{- end }}
 {{- end -}}
+
+{{- end }}

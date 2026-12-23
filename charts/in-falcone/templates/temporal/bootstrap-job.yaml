@@ -1,3 +1,4 @@
+{{- if .Values.temporal.enabled }}
 {{- $root := . -}}
 {{- $t := .Values.temporal -}}
 {{- $b := $t.bootstrap -}}
@@ -176,3 +177,5 @@ spec:
           securityContext:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+
+{{- end }}

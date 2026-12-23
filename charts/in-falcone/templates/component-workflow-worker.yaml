@@ -1,3 +1,4 @@
+{{- if .Values.temporal.enabled -}}
 {{- /* Render this dependency's workload with umbrella-owned runtime configuration.
       A private template context carries config without introducing shared globals
       or mutating workflowWorker.env / envFromConfigMaps. Keep this filename ahead
@@ -7,3 +8,5 @@
 {{- $_ := set $worker "LargeTaskConfig" (include "in-falcone.largeTasks.config" .) -}}
 {{- end -}}
 {{- include "component-wrapper.workload" $worker -}}
+
+{{- end -}}

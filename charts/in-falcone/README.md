@@ -22,3 +22,32 @@ the services' 16,384-key HTTP registry cap (245,760 samples), plus other metrics
 The length default accommodates static route templates and discovery labels.
 Exceeding either limit fails the entire target scrape; monitor `up == 0` and size
 environment overrides against observed legitimate counts before lowering limits.
+
+### Rendering without Temporal
+
+`temporal.enabled` is a boolean, defaulting to `true`. Existing values files,
+including staging, keep Temporal enabled. This issue makes no staging deployment
+change and authorizes no sync; a separate change will disable it after both alpha
+proofs pass.
+
+For an installation running the native Workflow alpha, render with
+`--set temporal.enabled=false`. This requires `global.alphaBootstrap.enabled=true`
+and a non-production environment; otherwise rendering fails with an explicit error.
+The switch omits all Temporal server roles, Services, config, NetworkPolicies, web
+UI, database bootstrap, schema and namespace bootstrap Jobs, and the Temporal-only
+workflow worker and its objects. Control plane and executor receive no `TEMPORAL_`
+variables. The flows, flows-rehearsal and python-functions alpha proof Jobs and
+their dedicated accounts are omitted. The seed Job, its accounts and settings,
+and the native Workflow engine and worker remain.
+
+Without Temporal, flows with waits, approvals, schedules or parallel branches,
+triggers, and the live execution stream stop working. A flow still assigned to
+Temporal returns `503 WORKFLOW_BACKEND_UNAVAILABLE`; native flows continue running.
+
+The `in-falcone-temporal` Secret, credential bootstrap, OpenBao and ExternalSecret
+entries, and both PostgreSQL databases (`temporal` and `temporal_visibility`) are
+kept. No Job or hook deletes data. To turn Temporal back on, restore
+`temporal.enabled=true` and apply through the normal deployment process; the chart
+renders the Temporal workloads and bootstrap Jobs again using the retained data
+and credentials. This switch replaces nothing in #111 or #112, which govern the
+later gated production retirement.
