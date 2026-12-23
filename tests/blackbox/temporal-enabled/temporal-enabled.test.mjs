@@ -13,7 +13,7 @@ const removed = o => o.metadata.labels?.['in-falcone.io/component'] === 'tempora
   || /alpha-proof-(flows|flows-rehearsal|python-functions)$/.test(o.metadata.name);
 
 test('default and cumulative staging renders remain byte-identical to main', () => {
-  // Main b9800a3ee70c7922f243e39b521d59a05e7d5e24, Helm 4.1.4, same release/namespace.
+  // Baseline before the native proof, Helm 4.1.4, same release/namespace.
   const hashes = JSON.parse(readFileSync(new URL('./main-render-hashes.json', import.meta.url)));
   for (let i = 0; i <= overlays.length; i++) {
     const values = args.slice(0, i * 2);
@@ -27,6 +27,8 @@ test('Temporal off removes only its resources, proofs and control-plane env; rou
   assert.equal(render(umbrellaChart, [...args, ...off, '--set', 'temporal.enabled=true']).text, enabled.text);
   assert.equal(disabled.objects.some(removed), false);
   assert.doesNotMatch(disabled.text, /name: TEMPORAL_|wait-for-temporal|falcone-bbx-temporal-(frontend|history|matching|worker|web)/);
+  assert.deepEqual(disabled.objects.filter(o => o.metadata.name.endsWith('alpha-proof-flows-native')).map(o => o.kind).sort(),
+    ['Job', 'Role', 'RoleBinding', 'ServiceAccount']);
   const expected = enabled.objects.filter(o => !removed(o));
   for (const o of expected) {
     if (o.kind !== 'Deployment') continue;
@@ -35,7 +37,8 @@ test('Temporal off removes only its resources, proofs and control-plane env; rou
         c.env = c.env.filter(e => !e.name.startsWith('TEMPORAL_'));
     }
   }
-  assert.deepEqual(new Map(disabled.objects.map(o => [key(o), o])), new Map(expected.map(o => [key(o), o])));
+  const retained = disabled.objects.filter(o => !o.metadata.name.endsWith('alpha-proof-flows-native'));
+  assert.deepEqual(new Map(retained.map(o => [key(o), o])), new Map(expected.map(o => [key(o), o])));
   for (const name of ['falcone-bbx-alpha-workflow-engine', 'falcone-bbx-alpha-workflow-worker', 'in-falcone-alpha-proof-seed'])
     assert.ok(disabled.objects.some(o => o.metadata.name === name), name);
   for (const term of ['in-falcone-temporal', 'temporal_visibility', 'platform-credentials', 'platform-temporal'])
