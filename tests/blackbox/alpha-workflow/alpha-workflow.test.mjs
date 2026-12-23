@@ -120,12 +120,12 @@ test('sync runs the proof seed in wave 5 after control-plane and executor', () =
   }
   // Native CA publication and workflow migration precede the proof seed.
   assert.deepEqual(objects.filter(o => o.kind === 'Job'
-    && /alpha|proof/i.test(o.metadata.name)).map(o => o.metadata.name).sort(), [migration.metadata.name, 'in-falcone-alpha-functions-ca-publisher', 'in-falcone-alpha-proof-seed', 'in-falcone-alpha-proof-flows', 'in-falcone-alpha-proof-flows-rehearsal', 'in-falcone-alpha-proof-python-functions'].sort());
+    && /alpha|proof/i.test(o.metadata.name)).map(o => o.metadata.name).sort(), [migration.metadata.name, 'in-falcone-alpha-functions-ca-publisher', 'in-falcone-alpha-proof-seed', 'in-falcone-alpha-proof-flows', 'in-falcone-alpha-proof-python-functions'].sort());
 });
 
 test('private keys, database passwords and invoke-route mounts have separate consumers', () => {
   const consumers = secret => workloadPodSpecs(objects).filter(({podSpec}) => (podSpec.volumes ?? []).some(v => v.secret?.secretName === secret));
-  assert.deepEqual(consumers('in-falcone-alpha-workflow-facade').map(x => x.object.metadata.name), [executor.metadata.name, 'in-falcone-alpha-proof-flows', 'in-falcone-alpha-proof-flows-rehearsal']);
+  assert.deepEqual(consumers('in-falcone-alpha-workflow-facade').map(x => x.object.metadata.name), [executor.metadata.name, 'in-falcone-alpha-proof-flows']);
   assert.deepEqual(consumers('in-falcone-alpha-workflow-pg-migration').map(x => x.object.metadata.name), [migration.metadata.name]);
   assert.deepEqual(consumers('in-falcone-alpha-workflow-invoke-route').map(x => x.object.metadata.name), [deployment('worker').metadata.name, 'in-falcone-alpha-proof-seed']);
   assert.deepEqual(consumers('in-falcone-alpha-workflow-worker').map(x => x.object.metadata.name), [deployment('worker').metadata.name]);

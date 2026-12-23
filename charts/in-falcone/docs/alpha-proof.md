@@ -32,8 +32,18 @@ left for inspection rather than retried automatically.
 
 ## Flows rehearsal before the Python window
 
-`global.alphaProof.flowsRehearsal` defaults to false and is enabled only in
-`values/staging-argocd.yaml`. It adds `in-falcone-alpha-proof-flows-rehearsal`,
+The rehearsal passed on falcone-staging on **22 December 2026 at 23:09 UTC**
+with Falcone `ec07fbd`: all five steps (preflight, publish, native-refused,
+temporal, move-back) passed. `global.alphaProof.flowsRehearsal` defaults to false
+and is now switched off in `values/staging-argocd.yaml` so the flows and Python
+proofs can run. Its preflight requires that `json-transform` has no revision;
+once the seed deploys the Python component when the window opens on
+**28 December 2026**, the rehearsal would fail in wave 6 and stop the full sync
+before the flows proof in wave 7 and the Python proof in wave 8.
+
+To enable it again, set `global.alphaProof.flowsRehearsal: true` in
+`values/staging-argocd.yaml`, only for a workspace whose `json-transform` has no
+revision. It adds `in-falcone-alpha-proof-flows-rehearsal`,
 a plain Job in sync wave **6**, with its own ServiceAccount, Role and RoleBinding.
 It runs `run flows-rehearsal` with the flows proof's image, environment, trust
 init container, mounts and security settings. Its pod uses the flows network
@@ -67,8 +77,13 @@ Python window. It leaves the seed, flows and python-functions hooks, their waves
 and the Python allowance unchanged. Evidence uses its own
 `alpha-proof-flows-rehearsal-<pod UID>` ConfigMap prefix. Verify the limited sync
 has no missing mounts and the logs identify `flows-rehearsal`; retain the real
-proof runs for the Python window. Disable `global.alphaProof.flowsRehearsal` or
-revert the change to stop rendering the rehearsal resources.
+proof runs for the Python window. Set `global.alphaProof.flowsRehearsal` back to
+false to stop rendering the rehearsal resources.
+
+The staging sync does not prune. The finished rehearsal Job and its
+ServiceAccount, Role and RoleBinding therefore stay in the cluster until an
+administrator explicitly prunes them. They are harmless: the Job stays Completed,
+and a sync with the rehearsal disabled does not create or rerun it.
 
 ## Inputs and custody
 
