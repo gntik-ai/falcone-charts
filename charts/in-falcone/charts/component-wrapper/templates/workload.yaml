@@ -5,6 +5,7 @@
 {{- $alphaProofExecutor := and $isLlmExecutor (eq (include "in-falcone.alphaProof.enabled" .) "true") -}}
 {{- $alphaWorkflow := and $isLlmExecutor (dig "enabled" false (.Values.global.alphaBootstrap | default dict)) (not (has .Values.global.environment (list "prod" "production"))) -}}
 {{- $isJwtConsumer := has (.Values.wrapper.componentId | default "") (list "control-plane" "control-plane-executor") -}}
+{{- $omitTemporalEnv := and $isJwtConsumer (.TemporalDisabled | default false) -}}
 {{- $jwtNames := include "component-wrapper.jwtEnvNames" . | fromJsonArray -}}
 {{- $llmProfiles := .Values.llmIdentityProfiles | default dict -}}
 {{- $hasLlmProfiles := and $isLlmExecutor (gt (len $llmProfiles) 0) -}}
@@ -539,7 +540,7 @@ spec:
             {{- end }}
             {{- end }}
             {{- range (.Values.env | default list) }}
-            {{- if not (or (and $isJwtConsumer (has .name $jwtNames)) (and $alphaWorkflow (eq .name "NODE_EXTRA_CA_CERTS"))) }}
+            {{- if not (or (and $isJwtConsumer (has .name $jwtNames)) (and $alphaWorkflow (eq .name "NODE_EXTRA_CA_CERTS")) (and $omitTemporalEnv (hasPrefix "TEMPORAL_" .name))) }}
             {{- tpl (toYaml (list .)) $ | nindent 12 }}
             {{- end }}
             {{- end }}
@@ -550,7 +551,7 @@ spec:
               value: "/var/run/falcone/knative/status.json"
             {{- end }}
             {{- range $tsEnv }}
-            {{- if not (and $alphaWorkflow (eq .name "NODE_EXTRA_CA_CERTS")) }}
+            {{- if not (or (and $alphaWorkflow (eq .name "NODE_EXTRA_CA_CERTS")) (and $omitTemporalEnv (hasPrefix "TEMPORAL_" .name))) }}
             {{- toYaml (list .) | nindent 12 }}
             {{- end }}
             {{- end }}

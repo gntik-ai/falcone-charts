@@ -23,9 +23,9 @@ data:
   auth.mjs: |
 {{ .Files.Get "files/alpha-proof/auth.mjs" | indent 4 }}
 {{- $journeys := list "seed" -}}
-{{- if eq (include "openbao.alpha.enabled" .) "true" }}{{- $journeys = append $journeys "flows" -}}{{- end -}}
-{{- if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}{{- $journeys = append $journeys "python-functions" -}}{{- end -}}
-{{- if $p.flowsRehearsal }}{{- $journeys = append $journeys "flows-rehearsal" -}}{{- end -}}
+{{- if and (ne .Values.temporal.enabled false) (eq (include "openbao.alpha.enabled" .) "true") }}{{- $journeys = append $journeys "flows" -}}{{- end -}}
+{{- if and (ne .Values.temporal.enabled false) (eq (include "in-falcone.alphaFunctions.enabled" .) "true") }}{{- $journeys = append $journeys "python-functions" -}}{{- end -}}
+{{- if and (ne .Values.temporal.enabled false) $p.flowsRehearsal }}{{- $journeys = append $journeys "flows-rehearsal" -}}{{- end -}}
 {{- range $journey := $journeys }}
 {{- $rehearsal := eq $journey "flows-rehearsal" -}}
 {{- $flows := or (eq $journey "flows") $rehearsal -}}

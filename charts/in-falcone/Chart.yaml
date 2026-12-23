@@ -63,6 +63,7 @@ dependencies:
     repository: file://./charts/component-wrapper
   - name: component-wrapper
     alias: workflowWorker
+    condition: temporal.enabled
     version: 0.2.2
     repository: file://./charts/component-wrapper
   - name: eso

@@ -218,7 +218,7 @@
     {{- fail "global.transportSecurity.env must not define reserved FN_INVOCATION entries; configure global.functionInvocation references only" -}}
   {{- end -}}
 {{- end -}}
-{{- $coreServiceAliases := list "bootstrap" "apisix" "keycloak" "postgresql" "postgresqlVector" "documentdb" "ferretdb" "kafka" "seaweedfs" "grafana" "observability" "controlPlane" "controlPlaneExecutor" "webConsole" "workflowWorker" "eso" "openbao" "temporal" "mcp" -}}
+{{- $coreServiceAliases := list "bootstrap" "apisix" "keycloak" "postgresql" "postgresqlVector" "documentdb" "ferretdb" "kafka" "seaweedfs" "grafana" "observability" "controlPlane" "controlPlaneExecutor" "webConsole" "workflowWorker" "eso" "openbao" "mcp" -}}
 {{- $supportedExposureKinds := list "Ingress" "LoadBalancer" "Route" -}}
 {{- $webhookKey := .Values.global.webhookSigningKey -}}
 {{- $webhookDatabase := .Values.global.webhookDatabase -}}

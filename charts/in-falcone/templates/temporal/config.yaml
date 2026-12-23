@@ -1,3 +1,4 @@
+{{- if (ne .Values.temporal.enabled false) }}
 {{- $root := . -}}
 {{- $t := .Values.temporal -}}
 {{- /*
@@ -132,3 +133,5 @@ data:
     limit.maxIDLength:
       - value: 255
         constraints: {}
+
+{{- end }}

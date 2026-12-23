@@ -5396,6 +5396,8 @@ openbao:
 # `component-wrapper.normalizeRepository` helper so `global.imageRegistry` (Harbor)
 # rewriting and the airgap path keep working.
 temporal:
+  # Disable only with the native Workflow alpha enabled; credentials and data remain.
+  enabled: true
   # Server image — pinned to a Temporal release that supports PostgreSQL SQL
   # advanced visibility + custom search attributes (ADR-11). Routed through the
   # global.imageRegistry rewrite helper for Harbor/airgap installs.

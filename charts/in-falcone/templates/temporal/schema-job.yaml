@@ -1,3 +1,4 @@
+{{- if (ne .Values.temporal.enabled false) }}
 {{- $root := . -}}
 {{- $gitops := dig "gitops" "upgradeSemantics" false ($root.Values.global | default dict) -}}
 {{- $t := .Values.temporal -}}
@@ -138,3 +139,5 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+
+{{- end }}

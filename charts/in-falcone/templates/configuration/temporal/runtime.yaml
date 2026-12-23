@@ -1,0 +1,14 @@
+{{- /* Historical reused values omit temporal.enabled; only explicit false disables it. */ -}}
+{{- if eq .Values.temporal.enabled false -}}
+{{- if ne (include "openbao.alpha.enabled" .) "true" -}}
+{{- fail "temporal.enabled=false requires the native Workflow alpha (global.alphaBootstrap.enabled=true in a non-production environment)" -}}
+{{- end -}}
+{{- /* Helm renders by path depth, then reverse name. Keep this path ahead of
+      charts/component-wrapper/templates/workload.yaml in that ordering so it
+      runs before dependency workloads. Pass private runtime context so component-wrapper
+      omits Temporal variables without mutating operator values. */ -}}
+{{- range $name := list "controlPlane" "controlPlaneExecutor" -}}
+{{- $component := index $.Subcharts $name -}}
+{{- $_ := set $component "TemporalDisabled" true -}}
+{{- end -}}
+{{- end -}}
