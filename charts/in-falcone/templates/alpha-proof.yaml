@@ -26,9 +26,10 @@ data:
 {{- if and (ne .Values.temporal.enabled false) (eq (include "openbao.alpha.enabled" .) "true") }}{{- $journeys = append $journeys "flows" -}}{{- end -}}
 {{- if and (ne .Values.temporal.enabled false) (eq (include "in-falcone.alphaFunctions.enabled" .) "true") }}{{- $journeys = append $journeys "python-functions" -}}{{- end -}}
 {{- if and (ne .Values.temporal.enabled false) $p.flowsRehearsal }}{{- $journeys = append $journeys "flows-rehearsal" -}}{{- end -}}
+{{- if and (eq .Values.temporal.enabled false) (eq (include "openbao.alpha.enabled" .) "true") (eq (include "in-falcone.alphaFunctions.enabled" .) "true") }}{{- $journeys = append $journeys "flows-native" -}}{{- end -}}
 {{- range $journey := $journeys }}
 {{- $rehearsal := eq $journey "flows-rehearsal" -}}
-{{- $flows := or (eq $journey "flows") $rehearsal -}}
+{{- $flows := or (eq $journey "flows") (eq $journey "flows-native") $rehearsal -}}
 {{- $seed := eq $journey "seed" -}}
 {{- $name := printf "in-falcone-alpha-proof-%s" $journey -}}
 {{ printf "\n" }}---
@@ -77,7 +78,7 @@ metadata:
     argocd.argoproj.io/sync-options: Force=true,Replace=true
     {{- else }}
     argocd.argoproj.io/hook: {{ ternary "Sync" "PostSync" $seed }}
-    argocd.argoproj.io/sync-wave: {{ ternary "5" (ternary "7" "8" (eq $journey "flows")) $seed | quote }}
+    argocd.argoproj.io/sync-wave: {{ ternary "5" (ternary "7" "8" $flows) $seed | quote }}
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
     {{- end }}
 spec:
@@ -152,6 +153,9 @@ spec:
             - name: ALPHA_PROOF_RUN_ID
               valueFrom: {fieldRef: {fieldPath: metadata.uid}}
             - {name: ALPHA_PROOF_EVIDENCE_CONFIGMAP, value: "alpha-proof-{{ $journey }}-$(ALPHA_PROOF_RUN_ID)"}
+            {{- if eq $journey "flows-native" }}
+            - {name: FUNCTIONS_KNATIVE_AVAILABLE, value: {{ $p.knativeAvailable | quote }}}
+            {{- end }}
             {{- if eq $journey "python-functions" }}
             - {name: FUNCTIONS_NATIVE_ALPHA, value: "true"}
             - {name: FUNCTIONS_INSTALLATION_SCOPE, value: non-production}

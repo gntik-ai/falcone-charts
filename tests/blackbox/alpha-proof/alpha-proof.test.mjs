@@ -25,6 +25,49 @@ const executorPod = rendered => rendered.find(o => o.kind === 'Deployment'
   && o.spec.template.spec.containers.some(c => c.name === 'control-plane-executor')).spec.template.spec;
 const executorEnv = rendered => executorPod(rendered).containers.find(c => c.name === 'control-plane-executor').env ?? [];
 
+test('Temporal off runs the native flows proof with flows mounts, identity and access', () => {
+  const disabled = render(umbrellaChart, [...args, '--set', 'temporal.enabled=false']);
+  const native = proofView(disabled.objects);
+  const proof = native.job('flows-native');
+  const name = proof.metadata.name;
+  assert.equal(phase(proof), 'PostSync');
+  assert.equal(wave(proof), 7);
+  assert.deepEqual(proof.metadata.annotations, job('flows').metadata.annotations);
+  const pod = proof.spec.template.spec;
+  const container = pod.containers[0];
+  assert.deepEqual({...proof.spec, template: null}, {...job('flows').spec, template: null});
+  assert.deepEqual(proof.spec.template.metadata, job('flows').spec.template.metadata);
+  assert.deepEqual({...pod, serviceAccountName: 'flows', containers: []},
+    {...job('flows').spec.template.spec, serviceAccountName: 'flows', containers: []});
+  assert.deepEqual(container.args, ['--import', '/settings/identity.mjs', '/settings/runner.mjs', 'run', 'flows-native']);
+  assert.deepEqual({...container, name: 'flows', args: [], env: []},
+    {...job('flows').spec.template.spec.containers[0], args: [], env: []});
+  assert.deepEqual(native.env('flows-native'), {...env('flows'),
+    FALCONE_PROOF_JOURNEY: 'flows-native',
+    ALPHA_PROOF_EVIDENCE_CONFIGMAP: 'alpha-proof-flows-native-$(ALPHA_PROOF_RUN_ID)',
+    FUNCTIONS_KNATIVE_AVAILABLE: 'false',
+  });
+  assert.doesNotMatch(JSON.stringify(pod), /TEMPORAL_/);
+  assert.equal(pod.serviceAccountName, name);
+  assert.ok(native.named('ServiceAccount', name));
+  assert.deepEqual(native.named('Role', name).rules, named('Role', job('flows').metadata.name).rules);
+  assert.deepEqual(native.named('RoleBinding', name).roleRef, {apiGroup: 'rbac.authorization.k8s.io', kind: 'Role', name});
+  assert.deepEqual(native.named('RoleBinding', name).subjects, [{kind: 'ServiceAccount', name, namespace: 'falcone-bbx'}]);
+  assert.deepEqual(native.named('NetworkPolicy', 'falcone-bbx-alpha-workflow-engine'),
+    named('NetworkPolicy', 'falcone-bbx-alpha-workflow-engine'));
+  for (const journey of ['flows', 'python-functions']) assert.equal(native.job(journey), undefined);
+  const available = proofView(render(umbrellaChart, [...args, '--set', 'temporal.enabled=false',
+    '--set', 'global.alphaProof.knativeAvailable=true']).objects);
+  assert.equal(available.env('flows-native').FUNCTIONS_KNATIVE_AVAILABLE, 'true');
+  const enabled = proofView(render(umbrellaChart, [...args, '--set', 'temporal.enabled=true']).objects);
+  assert.equal(enabled.job('flows-native'), undefined);
+  for (const journey of journeys) assert.deepEqual(enabled.job(journey), job(journey));
+  assert.equal(job('flows-native'), undefined);
+  const noFunctions = render(umbrellaChart, [...args, '--set', 'temporal.enabled=false',
+    '--set', 'global.alphaFunctions.enabled=false']);
+  assert.equal(noFunctions.objects.some(o => o.metadata.name === name), false);
+});
+
 test('flows rehearsal is a replaceable plain opt-in Job with the flows environment and identity permissions', () => {
   const {objects} = rehearsalRender;
   const {named, job, env} = proofView(objects);
@@ -358,7 +401,7 @@ test('evidence identity follows the managed image and every attempt gets its own
   await assert.rejects(identity(image.replace('465a965','aaaaaaa'),request),/PROOF_IMAGE_COMMIT/);
   await assert.rejects(identity(`ghcr.io/gntik-ai/in-falcone-control-plane@sha256:${'0'.repeat(64)}`,request),/PROOF_IMAGE_MISMATCH/);
   await assert.rejects(identity('https://untrusted/image',request),/PROOF_IMAGE_REFUSED/);
-  for (const journey of ['flows','flows-rehearsal','python-functions']) for (const uid of ['a','b']) {
+  for (const journey of ['flows','flows-native','flows-rehearsal','python-functions']) for (const uid of ['a','b']) {
     const e = {FALCONE_PROOF_IMAGE:image,FALCONE_PROOF_JOURNEY:journey,ALPHA_PROOF_RUN_ID:`${uid.repeat(8)}-aaaa-aaaa-aaaa-aaaaaaaaaaaa`};
     await prepare(e,ref => identity(ref,request));
     assert.equal(e.ALPHA_PROOF_COMMIT,commit);
@@ -398,7 +441,7 @@ test('Argo tracking is attached at creation without changing runner data, stdout
   assert.equal(stored.metadata.annotations['argocd.argoproj.io/tracking-id'],'falcone-staging:/ConfigMap:in-falcone-staging/proof-run');
   assert.equal(stored.metadata.annotations['argocd.argoproj.io/sync-options'],'Prune=false,Delete=false');
   assert.equal(stored.metadata.annotations['argocd.argoproj.io/compare-options'],'IgnoreExtraneous');
-  for (const argv of [['seed'],['run','flows'],['run','flows-rehearsal'],['run','python-functions']]) {
+  for (const argv of [['seed'],['run','flows-native'],['run','flows'],['run','flows-rehearsal'],['run','python-functions']]) {
     const e = {FALCONE_PROOF_ARGO_APPLICATION:'falcone-staging'};
     await launch(argv,e,{api,send,runner:async (args,env,services) => {
       assert.equal(args,argv); assert.equal(env,e);

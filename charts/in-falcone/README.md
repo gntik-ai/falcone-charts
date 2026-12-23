@@ -38,7 +38,11 @@ UI, database bootstrap, schema and namespace bootstrap Jobs, and the Temporal-on
 workflow worker and its objects. Control plane and executor receive no `TEMPORAL_`
 variables. The flows, flows-rehearsal and python-functions alpha proof Jobs and
 their dedicated accounts are omitted. The seed Job, its accounts and settings,
-and the native Workflow engine and worker remain.
+and the native Workflow engine and worker remain. When both alphas and the proof
+are enabled, `in-falcone-alpha-proof-flows-native` replaces the Temporal proofs as
+a PostSync hook in wave 7, running `run flows-native` without `TEMPORAL_` variables.
+It uses the flows proof mounts and credentials and the installation’s
+`global.alphaProof.knativeAvailable` value.
 
 Without Temporal, flows with waits, approvals, schedules or parallel branches,
 triggers, and the live execution stream stop working. A flow still assigned to

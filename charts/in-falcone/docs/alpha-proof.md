@@ -30,6 +30,20 @@ the sync before the native pool starts. Hooks retain their logs until the next
 sync replaces them; each has `backoffLimit: 0` so a partial failed journey is
 left for inspection rather than retried automatically.
 
+## Without Temporal
+
+With `temporal.enabled=false`, the flows, flows-rehearsal and python-functions
+Jobs are omitted. When both alphas and `global.alphaProof.enabled` are on,
+`in-falcone-alpha-proof-flows-native` runs as a PostSync hook in wave 7 with its
+own ServiceAccount, Role and RoleBinding. It forwards
+`node --import /settings/identity.mjs /settings/runner.mjs run flows-native`
+to the managed image (requires Falcone #2278). It shares the flows proof mounts,
+credentials, IDs, settings, network access and limits, has no `TEMPORAL_`
+variables, and receives `FUNCTIONS_KNATIVE_AVAILABLE` from
+`global.alphaProof.knativeAvailable`. Evidence is written to
+`alpha-proof-flows-native-<pod UID>`. With Temporal enabled or omitted the
+existing proof Jobs are unchanged. No staging value is changed here.
+
 ## Flows rehearsal before the Python window
 
 The rehearsal passed on falcone-staging on **22 December 2026 at 23:09 UTC**
