@@ -94,6 +94,7 @@ data:
   native-dispatcher.json: |
     {
       "clientId": "falcone-native-dispatcher", "protocol": "openid-connect", "enabled": true,
+      "fullScopeAllowed": false,
       "publicClient": false, "clientAuthenticatorType": "client-secret", "serviceAccountsEnabled": true,
       "standardFlowEnabled": false, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false,
       "attributes": {"access.token.lifespan": "300"},

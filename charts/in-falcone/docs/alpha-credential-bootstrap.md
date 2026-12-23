@@ -126,3 +126,12 @@ When native alpha is enabled, `alpha-proof-credentials` maps `flows` to the
 existing `functions/operator` record and `flows-test` to `functions/test`.
 No flow credential records or accounts are added. This ExternalSecret only
 renders with native alpha enabled; disabled-alpha installations have no mapping.
+
+
+For the native dispatcher, `templates/bootstrap-payload-configmap.yaml` supplies
+`native-dispatcher.json` with `fullScopeAllowed: false` on both client creation
+and update, keeping the token audience limited to the worker. A full staging
+application sync reruns the existing wave-4 realm bootstrap Sync hook, whose
+`before-hook-creation` policy recreates the named Job and applies the PUT to an
+existing client. Use a full application sync with prune false, rather than a
+selective sync, which skips hooks. See the [Functions deployment handoff](alpha-functions.md#issue-143-deployment-handoff).
