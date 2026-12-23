@@ -1,4 +1,5 @@
-{{- if not .Values.temporal.enabled -}}
+{{- /* Historical reused values omit temporal.enabled; only explicit false disables it. */ -}}
+{{- if eq .Values.temporal.enabled false -}}
 {{- if ne (include "openbao.alpha.enabled" .) "true" -}}
 {{- fail "temporal.enabled=false requires the native Workflow alpha (global.alphaBootstrap.enabled=true in a non-production environment)" -}}
 {{- end -}}

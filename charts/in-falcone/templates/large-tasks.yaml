@@ -1,5 +1,5 @@
 {{- $largeTasks := .Values.largeTasks | default dict -}}
-{{- if and .Values.temporal.enabled (dig "enabled" false $largeTasks) -}}
+{{- if and (ne .Values.temporal.enabled false) (dig "enabled" false $largeTasks) -}}
 {{- $namespace := printf "%s-large-tasks" .Release.Name -}}
 {{- $quota := dig "quota" dict $largeTasks -}}
 apiVersion: v1

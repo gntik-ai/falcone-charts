@@ -1,4 +1,4 @@
-{{- if .Values.temporal.enabled }}
+{{- if (ne .Values.temporal.enabled false) }}
 {{- $root := . -}}
 {{- $t := .Values.temporal -}}
 {{- /*

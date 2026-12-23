@@ -1,4 +1,4 @@
-{{- if .Values.temporal.enabled }}
+{{- if (ne .Values.temporal.enabled false) }}
 {{- if .Values.temporal.networkPolicy.enabled }}
 {{- $root := . -}}
 {{- $t := .Values.temporal -}}
