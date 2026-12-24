@@ -11,6 +11,12 @@ global:
     argoApplication: ""
     baoPath: alpha/proofs
     componentOciDigest: sha256:2c15daac5cd38ebbaa9cacacfd1f86754bf2decf4a7a673d459902adcbc0356c
+  # Beta source builds: non-production named testers only; enable in a follow-up.
+  functionBuilds:
+    enabled: false
+    builderImage: ""
+    testers: []
+    maxConcurrent: 2
   # Temporary Python native alpha, enabled only by falcone-staging values.
   alphaFunctions:
     enabled: false

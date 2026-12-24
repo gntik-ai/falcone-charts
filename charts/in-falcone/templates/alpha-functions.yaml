@@ -48,7 +48,7 @@ metadata:
   annotations: {argocd.argoproj.io/sync-wave: "2"}
 spec:
   secretName: in-falcone-alpha-functions-relay-tls
-  dnsNames: [{{ $relay | quote }}]
+  dnsNames: [{{ $relay | quote }}{{ if (dig "enabled" false (.Values.global.functionBuilds | default dict)) }}, {{ "falcone-function-build-upload.internal" | quote }}{{ end }}]
   issuerRef: {name: in-falcone-alpha-workflow-selfsigned, kind: Issuer}
   privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
 ---
