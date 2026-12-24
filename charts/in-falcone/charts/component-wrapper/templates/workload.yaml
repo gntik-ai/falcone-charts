@@ -1,6 +1,7 @@
 {{- define "component-wrapper.workload" -}}
 {{- $functionBuilds := and (eq (.Values.wrapper.componentId | default "") "control-plane") (dig "enabled" false (.Values.global.functionBuilds | default dict)) -}}
 {{- $alphaFunctions := and (eq (.Values.wrapper.componentId | default "") "control-plane") (dig "enabled" false (.Values.global.alphaFunctions | default dict)) (dig "enabled" false (.Values.global.alphaBootstrap | default dict)) (not (has .Values.global.environment (list "prod" "production"))) -}}
+{{- $functionsPools := ternary (include "in-falcone.functionsPools" . | fromJsonArray) (list) (and $alphaFunctions true) -}}
 {{- $workloadKind := .Values.wrapper.workload.kind | default "Deployment" -}}
 {{- $isLlmExecutor := eq (.Values.wrapper.componentId | default "") "control-plane-executor" -}}
 {{- $alphaProofExecutor := and $isLlmExecutor (eq (include "in-falcone.alphaProof.enabled" .) "true") -}}
@@ -144,6 +145,9 @@
 {{- end -}}
 {{- if eq .Chart.Name "observability" -}}
   {{- $_ := set $podAnnotations "in-falcone.io/alert-rules-checksum" (sha256sum (toJson (dict "alerts" (.Values.alerts | default dict) "rules" "falcone-baseline-v1"))) -}}
+{{- end -}}
+{{- if $functionsPools -}}
+  {{- $_ := set $podAnnotations "in-falcone.io/functions-pools-checksum" (sha256sum (toJson $functionsPools)) -}}
 {{- end -}}
 {{- $args := .Values.args | default list -}}
 {{- if eq .Chart.Name "observability" -}}
@@ -438,6 +442,9 @@ spec:
             - {name: NATIVE_EXECUTION_KEY_ID, value: falcone-staging-alpha-execution-1}
             - {name: NATIVE_EXECUTION_KEY_PATH, value: /var/run/falcone/alpha-execution/private-key}
             - {name: NATIVE_EXECUTION_POOL_PROFILE, value: falcone-staging-python-alpha}
+            {{- if $functionsPools }}
+            - {name: NATIVE_WORKER_POOLS_FILE, value: /var/run/falcone/functions-pools/pools.json}
+            {{- end }}
             - {name: NATIVE_EXECUTION_MAX_LIFETIME_SECONDS, value: "600"}
             - {name: NATIVE_DISPATCHER_TOKEN_URL, value: "{{ include "in-falcone.alphaFunctions.issuer" . }}/protocol/openid-connect/token"}
             - {name: NATIVE_DISPATCHER_CLIENT_ID, value: falcone-native-dispatcher}
@@ -608,6 +615,9 @@ spec:
             - {name: alpha-execution-key, mountPath: /var/run/falcone/alpha-execution, readOnly: true}
             - {name: alpha-component-signer, mountPath: /var/run/falcone/alpha-component, readOnly: true}
             - {name: alpha-function-dispatcher, mountPath: /var/run/falcone/alpha-dispatcher, readOnly: true}
+            {{- if $functionsPools }}
+            - {name: functions-pools, mountPath: /var/run/falcone/functions-pools, readOnly: true}
+            {{- end }}
             {{- end }}
             {{- if $alphaWorkflow }}
             - {name: alpha-workflow-facade, mountPath: /var/run/falcone/alpha-facade, readOnly: true}
@@ -803,6 +813,10 @@ spec:
             items: [{key: private-key, path: private-key}]
         - name: alpha-function-dispatcher
           secret: {secretName: in-falcone-alpha-functions-dispatcher, defaultMode: 0440}
+        {{- if $functionsPools }}
+        - name: functions-pools
+          configMap: {name: in-falcone-alpha-functions-pools}
+        {{- end }}
         {{- end }}
         {{- if $alphaWorkflow }}
         - name: alpha-workflow-facade

@@ -1,0 +1,340 @@
+{{- /*
+Beta, non-production: one Functions pool per named workspace (global.functionsPools), each on the
+model of the alpha pool in alpha-functions.yaml and scoped to its own tenant and workspace. Empty by
+default; the validation lives in in-falcone.functionsPools and refuses production scope.
+*/ -}}
+{{- $pools := include "in-falcone.functionsPools" . | fromJsonArray -}}
+{{- if or $pools (include "in-falcone.functionsPools.retire" .) }}
+{{- $relay := "falcone-alpha-functions-relay.internal" }}
+{{- /* The control plane's file lists exactly these five fields per pool. */}}
+{{- $entries := list }}
+{{- range $pool := $pools }}{{- $entries = append $entries (pick $pool "tenantId" "workspaceId" "workerUrl" "audience" "poolProfile") }}{{- end }}
+{{- /* The registration Job reaches PostgreSQL and Keycloak exactly as the control plane does. */}}
+{{- $connection := list "PGHOST" "PGPORT" "PGUSER" "PGDATABASE" "PGPASSWORD" "KEYCLOAK_BASE_URL" "KEYCLOAK_ADMIN_USERNAME" "KEYCLOAK_ADMIN_PASSWORD" }}
+{{- $env := list }}
+{{- range $name := $connection }}
+{{- range $item := $.Values.controlPlane.env }}{{- if eq $item.name $name }}{{- $env = append $env $item }}{{- end }}{{- end }}
+{{- end }}
+{{- if ne (len $env) (len $connection) }}{{ fail "functionsPools registration requires the control plane's PostgreSQL and Keycloak admin environment" }}{{- end }}
+{{- /* With transport security the control plane also gets the PostgreSQL TLS settings, the CA that
+       verifies PostgreSQL and Keycloak, and any connection override; later entries win there. */}}
+{{- $transport := .Values.global.transportSecurity | default dict }}
+{{- $tls := and .Values.controlPlane.transportSecurityClient ($transport.enabled | default false) }}
+{{- if $tls }}
+{{- $transportNames := concat $connection (list "PGSSLMODE" "PGSSLROOTCERT" "NODE_EXTRA_CA_CERTS") }}
+{{- range $item := ($transport.env | default list) }}
+{{- if has $item.name $transportNames }}
+{{- $kept := list }}
+{{- range $current := $env }}{{- if ne $current.name $item.name }}{{- $kept = append $kept $current }}{{- end }}{{- end }}
+{{- $env = append $kept $item }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $transportCa := and $tls (ne ($transport.caSecretName | default "") "") }}
+{{- $registrations := list }}
+{{- range $pool := $pools }}{{- $registrations = append $registrations (pick $pool "name" "tenantId" "workspaceId") }}{{- end }}
+{{- $registration := "in-falcone-alpha-functions-pools-registration" }}
+{{- if $pools }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: in-falcone-alpha-functions-pools
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+data:
+  pools.json: {{ $entries | toJson | quote }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: in-falcone-alpha-functions-pools-scripts
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+data:
+  base-configure.mjs: |
+{{ .Files.Get "files/alpha-functions/configure.mjs" | indent 4 }}
+  pool-configure.mjs: |
+{{ .Files.Get "files/alpha-functions-pools/configure.mjs" | indent 4 }}
+  register.mjs: |
+{{ .Files.Get "files/alpha-functions-pools/register.mjs" | indent 4 }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $registration }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+automountServiceAccountToken: false
+---
+# Independent of the alpha proof: after the realm bootstrap (wave 4), before the pools (wave 6).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $registration }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "5"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 4
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels: {falcone.dev/functions-pool-registration: "true"}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ $registration }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "in-falcone.imagePullSecrets" $ | nindent 6 }}
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: register
+          image: {{ include "component-wrapper.renderImage" (dict "Values" .Values "Release" .Release "image" .Values.controlPlane.image "name" "functions pool registration") | quote }}
+          command: [node, /scripts/register.mjs]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 500m, memory: 256Mi}}
+          env:
+            {{- range $item := $env }}
+            {{- if hasKey $item "value" }}
+            - {name: {{ $item.name }}, value: {{ tpl $item.value $ | quote }}}
+            {{- else }}
+            - {{ toJson $item }}
+            {{- end }}
+            {{- end }}
+            {{- range $name := list "KEYCLOAK_PLATFORM_REALM" "KEYCLOAK_AUDIENCE" }}
+            - name: {{ $name }}
+              valueFrom: {configMapKeyRef: {name: {{ $.Release.Name }}-executor-jwt-config, key: {{ $name }}}}
+            {{- end }}
+            - {name: FUNCTIONS_POOLS, value: {{ $registrations | toJson | quote }}}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            {{- if $transportCa }}
+            - {name: falcone-transport-ca, mountPath: {{ $transport.caMountPath | default "/etc/falcone/tls" | quote }}, readOnly: true}
+            {{- end }}
+            {{- range $pool := $pools }}
+            - {name: {{ printf "secret-%s" $pool.name }}, mountPath: {{ printf "/pool-secrets/%s" $pool.name }}, readOnly: true}
+            {{- end }}
+      volumes:
+        - {name: scripts, configMap: {name: in-falcone-alpha-functions-pools-scripts, items: [{key: register.mjs, path: register.mjs}]}}
+        {{- if $transportCa }}
+        - {name: falcone-transport-ca, secret: {secretName: {{ $transport.caSecretName | quote }}}}
+        {{- end }}
+        {{- range $pool := $pools }}
+        - {name: {{ printf "secret-%s" $pool.name }}, secret: {secretName: {{ $pool.fetchSecret | quote }}, defaultMode: 0440}}
+        {{- end }}
+{{- range $pool := $pools }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $pool.idsMap }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+  labels: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
+data:
+  ids.json: {{ dict "tenantId" $pool.tenantId "workspaceId" $pool.workspaceId "functions" (list) "pool" (dict "name" $pool.name "profile" $pool.poolProfile) | toJson | quote }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $pool.base }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+  labels: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $pool.base }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+  labels: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
+spec:
+  selector: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
+  ports:
+    - {name: execute, port: 8080, targetPort: execute}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $pool.base }}
+  annotations: {argocd.argoproj.io/sync-wave: "6"}
+  labels: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
+  template:
+    metadata:
+      labels: {falcone.dev/native-alpha: pool, falcone.dev/functions-pool: {{ $pool.name | quote }}}
+      annotations:
+        checksum/settings: {{ printf "%s%s%s%s" (toJson $pool) (toJson $.Values.global.alphaFunctions) ($.Files.Glob "files/alpha-functions/*").AsConfig ($.Files.Get "files/alpha-functions-pools/configure.mjs") | sha256sum }}
+    spec:
+      serviceAccountName: {{ $pool.base }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 35
+      hostAliases:
+        - ip: 127.0.0.1
+          hostnames: [{{ $relay | quote }}]
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      initContainers:
+        - name: tls-relay
+          restartPolicy: Always
+          image: {{ include "in-falcone.alphaWorkflow.engineImage" $ }}
+          command: [node, /settings/relay.mjs]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          startupProbe:
+            exec: {command: [node, -e, "const n=require('node:net'); const s=n.connect(8443,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));"]}
+            periodSeconds: 2
+            failureThreshold: 60
+          resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: tls, mountPath: /tls, readOnly: true}
+            - {name: artifacts, mountPath: /artifacts, readOnly: true}
+            - {name: component-public, mountPath: /public, readOnly: true}
+        - name: configure
+          image: {{ include "in-falcone.alphaWorkflow.engineImage" $ }}
+          command: [node, /pool-scripts/alpha-functions-pools/configure.mjs]
+          resources: {requests: {cpu: 100m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: pool-scripts, mountPath: /pool-scripts, readOnly: true}
+            - {name: ids, mountPath: /ids, readOnly: true}
+            - {name: component-public, mountPath: /public, readOnly: true}
+            - {name: config, mountPath: /config}
+            - {name: components, mountPath: /components}
+            - {name: roots, mountPath: /roots}
+        - name: fetch-token
+          restartPolicy: Always
+          image: {{ include "in-falcone.alphaWorkflow.engineImage" $ }}
+          command: [node, /settings/token.mjs, --refresh]
+          startupProbe:
+            exec: {command: [node, -e, "require('node:fs').accessSync('/credential/token')"]}
+            periodSeconds: 2
+            failureThreshold: 60
+          resources: {requests: {cpu: 100m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: ids, mountPath: /ids, readOnly: true}
+            - {name: fetch-secret, mountPath: /fetch-secret, readOnly: true}
+            - {name: fetch-credential, mountPath: /credential}
+        - name: component-fetcher
+          image: {{ include "in-falcone.alphaFunctions.pythonImage" $ }}
+          command: [python3, -B, /settings/fetch.py]
+          env:
+            - {name: FALCONE_FETCH_ENDPOINT, value: "https://{{ $relay }}:8443"}
+            - {name: FALCONE_FETCH_CA, value: "1"}
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          resources: {requests: {cpu: 100m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: identity-ca, mountPath: /etc/falcone/fetch-ca, readOnly: true}
+            - {name: fetch-credential, mountPath: /etc/falcone/fetch-credential, readOnly: true}
+            - {name: components, mountPath: /etc/falcone/components, readOnly: true}
+            - {name: artifacts, mountPath: /var/lib/falcone/artifacts}
+        - name: component-sync
+          restartPolicy: Always
+          image: {{ include "in-falcone.alphaFunctions.pythonImage" $ }}
+          command: [python3, -B, /settings/fetch.py, --sync]
+          env:
+            - {name: FALCONE_FETCH_ENDPOINT, value: "https://{{ $relay }}:8443"}
+            - {name: FALCONE_FETCH_CA, value: "1"}
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          resources: {requests: {cpu: 100m, memory: 32Mi, ephemeral-storage: 768Mi}, limits: {cpu: 500m, memory: 128Mi, ephemeral-storage: 768Mi}}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: identity-ca, mountPath: /etc/falcone/fetch-ca, readOnly: true}
+            - {name: fetch-credential, mountPath: /etc/falcone/fetch-credential, readOnly: true}
+            - {name: components, mountPath: /etc/falcone/components, readOnly: true}
+            - {name: artifacts, mountPath: /var/lib/falcone/artifacts}
+      containers:
+        - name: worker
+          image: {{ include "in-falcone.alphaFunctions.workerImage" $ }}
+          imagePullPolicy: IfNotPresent
+          args: [serve, /etc/falcone/worker/worker.toml]
+          ports: [{name: execute, containerPort: 8080}, {name: probes, containerPort: 8081}]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          resources: {requests: {cpu: 250m, memory: 1Gi}, limits: {cpu: "2", memory: 1Gi}}
+          startupProbe:
+            httpGet: {path: /startupz, port: probes}
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /readyz, port: probes}
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /livez, port: probes}
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - {name: config, mountPath: /etc/falcone/worker, readOnly: true}
+            - {name: identity-ca, mountPath: /etc/falcone/identity-ca, readOnly: true}
+            - {name: roots, mountPath: /etc/falcone/artifact-trust-roots, readOnly: true}
+            - {name: cache, mountPath: /var/cache/falcone-worker}
+            - {name: artifacts, mountPath: /var/lib/falcone/artifacts, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: settings, configMap: {name: in-falcone-alpha-functions-settings}}
+        - name: pool-scripts
+          configMap:
+            name: in-falcone-alpha-functions-pools-scripts
+            items:
+              - {key: base-configure.mjs, path: alpha-functions/configure.mjs}
+              - {key: pool-configure.mjs, path: alpha-functions-pools/configure.mjs}
+        - {name: ids, configMap: {name: {{ $pool.idsMap | quote }}}}
+        - {name: identity-ca, configMap: {name: in-falcone-alpha-functions-identity-ca}}
+        - {name: tls, secret: {secretName: in-falcone-alpha-functions-relay-tls, defaultMode: 0440}}
+        - {name: component-public, secret: {secretName: in-falcone-alpha-functions-component-signer-public, defaultMode: 0444}}
+        - {name: fetch-secret, secret: {secretName: {{ $pool.fetchSecret | quote }}, defaultMode: 0440}}
+        - {name: fetch-credential, emptyDir: {medium: Memory, sizeLimit: 1Mi}}
+        - {name: config, emptyDir: {sizeLimit: 1Mi}}
+        - {name: components, emptyDir: {sizeLimit: 1Mi}}
+        - {name: roots, emptyDir: {sizeLimit: 1Mi}}
+        - {name: cache, emptyDir: {sizeLimit: 1Gi}}
+        - {name: artifacts, emptyDir: {sizeLimit: 768Mi}}
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+---
+# Only the control plane may call this pool, and the pool may reach only DNS, Keycloak and the control
+# plane. No policy lets any pool pod reach another pool, and each pool selects only its own pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $pool.base }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+  labels: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
+spec:
+  podSelector:
+    matchLabels: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ $.Release.Namespace }}}
+          podSelector:
+            matchLabels:
+              {{- include "in-falcone.componentSelectorLabels" (dict "root" $ "component" "controlPlane") | nindent 14 }}
+      ports: [{protocol: TCP, port: 8080}]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "in-falcone.componentSelectorLabels" (dict "root" $ "component" "keycloak") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "in-falcone.componentSelectorLabels" (dict "root" $ "component" "controlPlane") | nindent 14 }}
+      ports: [{protocol: TCP, port: 8080}]
+{{- end }}
+{{- end }}

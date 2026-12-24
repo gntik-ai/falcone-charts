@@ -9,7 +9,7 @@ alpha_dir=/function-invocation/alpha
 mkdir -p "$alpha_dir"
 # emptyDir survives container restarts; never consume a previous handshake.
 [ ! -f "$alpha_dir/failed" ] || { echo "secret/alpha/workflow/worker generation failed" >&2; exit 1; }
-for record in worker facade invoke-route pg-migration pg-runtime dispatcher{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} functions-fetch functions-component-signer functions-execution-key functions-dispatcher{{ end }}; do
+for record in worker facade invoke-route pg-migration pg-runtime dispatcher{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} functions-fetch functions-component-signer functions-execution-key functions-dispatcher{{ include "in-falcone.functionsPools.records" . }}{{ end }}; do
   rm -f "$alpha_dir/$record.generate" "$alpha_dir/$record.ready" "$alpha_dir/$record.stored"
 done
 alpha_complete() {
@@ -17,7 +17,7 @@ alpha_complete() {
     bao kv get -field="$property" "$alpha_path" >/dev/null 2>&1 || return 1
   done
 }
-for record in worker facade invoke-route pg-migration pg-runtime dispatcher{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} functions-fetch functions-component-signer functions-execution-key functions-dispatcher{{ end }}; do
+for record in worker facade invoke-route pg-migration pg-runtime dispatcher{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} functions-fetch functions-component-signer functions-execution-key functions-dispatcher{{ include "in-falcone.functionsPools.records" . }}{{ end }}; do
   alpha_path="secret/alpha/workflow/$record"
   {{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}case "$record" in functions-*) alpha_path="secret/alpha/functions/${record#functions-}" ;; esac{{ end }}
   alpha_properties=value
@@ -65,7 +65,7 @@ done
       D=/function-invocation/alpha
       mkdir -p "$D"
       trap 'rm -f "$D"/*.value "$D"/*.private-key "$D"/*.public-key; touch "$D/failed"' EXIT
-      for record in worker facade invoke-route pg-migration pg-runtime dispatcher{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} functions-fetch functions-component-signer functions-execution-key functions-dispatcher{{ end }}; do
+      for record in worker facade invoke-route pg-migration pg-runtime dispatcher{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} functions-fetch functions-component-signer functions-execution-key functions-dispatcher{{ include "in-falcone.functionsPools.records" . }}{{ end }}; do
         i=0
         until [ -f "$D/$record.generate" ]; do
           [ ! -f "$D/$record.skip" ] || break

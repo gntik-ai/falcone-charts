@@ -18,6 +18,11 @@ path "secret/data/alpha/functions/{{ $record }}" {
   capabilities = ["read"]
 }
 {{ end }}
+{{- range $pool := include "in-falcone.functionsPools" . | fromJsonArray }}
+path "secret/data/alpha/functions/{{ $pool.record }}" {
+  capabilities = ["read"]
+}
+{{ end }}
 {{ end }}
 {{ end }}
 {{- if eq (include "in-falcone.alphaProof.enabled" .) "true" }}
