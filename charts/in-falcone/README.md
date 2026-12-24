@@ -25,10 +25,10 @@ environment overrides against observed legitimate counts before lowering limits.
 
 ### Rendering without Temporal
 
-`temporal.enabled` is a boolean, defaulting to `true`. Existing values files,
-including staging, keep Temporal enabled. This issue makes no staging deployment
-change and authorizes no sync; a separate change will disable it after both alpha
-proofs pass.
+`temporal.enabled` is a boolean, defaulting to `true`. Since this change,
+`falcone-staging` sets it to `false` in `values/staging.yaml`, after the flows and
+python-functions alpha proof Jobs both passed there. Other environments retain
+the chart default.
 
 For an installation running the native Workflow alpha, render with
 `--set temporal.enabled=false`. This requires `global.alphaBootstrap.enabled=true`
@@ -51,7 +51,8 @@ Temporal returns `503 WORKFLOW_BACKEND_UNAVAILABLE`; native flows continue runni
 The `in-falcone-temporal` Secret, credential bootstrap, OpenBao and ExternalSecret
 entries, and both PostgreSQL databases (`temporal` and `temporal_visibility`) are
 kept. No Job or hook deletes data. To turn Temporal back on, restore
-`temporal.enabled=true` and apply through the normal deployment process; the chart
+`temporal.enabled: true` in `values/staging.yaml` for falcone-staging and sync
+through Argo CD (or use `--set temporal.enabled=true` for a render). The chart
 renders the Temporal workloads and bootstrap Jobs again using the retained data
 and credentials. This switch replaces nothing in #111 or #112, which govern the
 later gated production retirement.

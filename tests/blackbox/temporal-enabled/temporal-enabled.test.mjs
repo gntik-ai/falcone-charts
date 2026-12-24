@@ -1,28 +1,80 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {mkdtempSync, writeFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import test from 'node:test';
-import {render, run, sha256, umbrellaChart} from '../fixtures/blackbox.mjs';
+import {render, readYaml, run, umbrellaChart} from '../fixtures/blackbox.mjs';
 
 const overlays = ['staging', 'staging-cluster', 'staging-argocd'];
 const args = overlays.flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
+if (process.env.FALCONE_TEMPORAL_IMAGE_OVERLAY) args.push('-f', process.env.FALCONE_TEMPORAL_IMAGE_OVERLAY);
+const on = ['--set', 'temporal.enabled=true'];
 const off = ['--set', 'temporal.enabled=false'];
 const key = o => `${o.kind}/${o.metadata.namespace ?? ''}/${o.metadata.name}`;
 const removed = o => o.metadata.labels?.['in-falcone.io/component'] === 'temporal'
   || o.metadata.labels?.['app.kubernetes.io/name'] === 'workflow-worker'
   || /alpha-proof-(flows|flows-rehearsal|python-functions)$/.test(o.metadata.name);
 
-test('default and cumulative staging renders remain byte-identical to main', () => {
-  // Baseline before the native proof, Helm 4.1.4, same release/namespace.
-  const hashes = JSON.parse(readFileSync(new URL('./main-render-hashes.json', import.meta.url)));
-  for (let i = 0; i <= overlays.length; i++) {
-    const values = args.slice(0, i * 2);
-    assert.equal(sha256(render(umbrellaChart, values).text), hashes[i]);
+test('staging omits Temporal while explicitly enabling it restores every role and proof', () => {
+  const enabled = render(umbrellaChart, [...args, ...on]);
+  const disabled = render(umbrellaChart, args);
+  const has = (kind, name) => enabled.objects.some(o => o.kind === kind && o.metadata.name === name);
+  for (const role of ['frontend', 'history', 'matching', 'worker', 'web']) {
+    for (const kind of ['Deployment', 'Service'])
+      assert.ok(has(kind, `falcone-bbx-temporal-${role}`), `${kind}/${role}`);
+  }
+  for (const name of ['falcone-bbx-temporal-db-bootstrap', 'falcone-bbx-temporal-schema',
+    'falcone-bbx-temporal-r1-upgrade-temporal-bootstrap', 'in-falcone-alpha-proof-flows',
+    'in-falcone-alpha-proof-python-functions']) assert.ok(has('Job', name), name);
+  assert.ok(has('Deployment', 'falcone-bbx-workflow-worker'));
+  assert.equal(disabled.objects.some(removed), false);
+  const named = (kind, name) => disabled.objects.find(o => o.kind === kind && o.metadata.name === name);
+  const nativeName = 'in-falcone-alpha-proof-flows-native';
+  const proof = named('Job', nativeName);
+  assert.equal(proof.metadata.annotations['argocd.argoproj.io/hook'], 'PostSync');
+  assert.ok(proof.spec.template.spec.containers[0].env.some(e => e.name === 'FUNCTIONS_KNATIVE_AVAILABLE' && e.value === 'false'));
+  for (const kind of ['ServiceAccount', 'Role', 'RoleBinding']) assert.ok(named(kind, nativeName), kind);
+  const labels = proof.spec.template.metadata.labels;
+  assert.ok(named('NetworkPolicy', 'falcone-bbx-alpha-workflow-engine').spec.ingress.some(rule =>
+    rule.ports.some(port => port.port === 8443) && rule.from.some(peer => {
+      const selector = peer.podSelector?.matchLabels;
+      return selector && Object.entries(selector).every(([key, value]) => labels[key] === value);
+    })));
+  for (const name of ['falcone-bbx-alpha-workflow-engine', 'falcone-bbx-alpha-workflow-worker', 'falcone-bbx-alpha-functions'])
+    assert.ok(named('Deployment', name), name);
+  assert.ok(named('Job', 'in-falcone-alpha-proof-seed'));
+  const credentials = named('ExternalSecret', 'platform-temporal-credentials');
+  assert.equal(credentials.spec.target.name, 'in-falcone-temporal');
+  assert.deepEqual(credentials.spec.data.map(e => e.secretKey), ['username', 'password', 'database', 'visibility-database']);
+  assert.deepEqual(credentials, enabled.objects.find(o => o.kind === 'ExternalSecret' && o.metadata.name === credentials.metadata.name));
+  for (const o of disabled.objects.filter(o => o.kind === 'Deployment'))
+    for (const c of o.spec.template.spec.containers.filter(c => ['control-plane', 'control-plane-executor'].includes(c.name)))
+      assert.equal(c.env.some(e => e.name.startsWith('TEMPORAL_')), false);
+  assert.ok(render(umbrellaChart).objects.some(o => o.kind === 'Deployment' && o.metadata.name === 'falcone-bbx-temporal-frontend'));
+});
+
+test('all Temporal switch tests tolerate a changed staging Argo CD image pin', {skip: !!process.env.FALCONE_TEMPORAL_IMAGE_OVERLAY}, () => {
+  const directory = mkdtempSync(resolve(tmpdir(), 'falcone-temporal-image-'));
+  try {
+    const changed = readYaml(resolve(umbrellaChart, 'values/staging-argocd.yaml'));
+    changed.controlPlane.image.tag += '-issue148';
+    const overlay = resolve(directory, 'staging-argocd.yaml');
+    writeFileSync(overlay, JSON.stringify(changed));
+    const childEnv = {...process.env, FALCONE_TEMPORAL_IMAGE_OVERLAY: overlay};
+    delete childEnv.NODE_TEST_CONTEXT;
+    const result = run(process.execPath, ['--test', import.meta.filename], {
+      env: childEnv, timeout: 120_000,
+    });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.match(result.stdout, /# pass 4/);
+    assert.match(result.stdout, /# skipped 1/);
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
   }
 });
 
 test('Temporal off removes only its resources, proofs and control-plane env; round trip is stable', () => {
-  const enabled = render(umbrellaChart, args);
+  const enabled = render(umbrellaChart, [...args, ...on]);
   const disabled = render(umbrellaChart, [...args, ...off]);
   assert.equal(render(umbrellaChart, [...args, ...off, '--set', 'temporal.enabled=true']).text, enabled.text);
   assert.equal(disabled.objects.some(removed), false);

@@ -1,3 +1,5 @@
+temporal:
+  enabled: false
 global:
   alphaProof:
     enabled: true
