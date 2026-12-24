@@ -1,4 +1,4 @@
-{{- if .Values.global.functionBuilds.enabled }}
+{{- if (dig "enabled" false (.Values.global.functionBuilds | default dict)) }}
 {{- if or (ne (include "in-falcone.alphaFunctions.enabled" .) "true") (ne .Values.global.environment "staging") }}
 {{- fail "functionBuilds requires alphaFunctions and the falcone-staging non-production scope" }}
 {{- end }}
@@ -43,9 +43,9 @@ spec:
     count/jobs.batch: "3"
     pods: "3"
     requests.cpu: "3"
-    limits.cpu: "6"
-    requests.memory: 3Gi
-    limits.memory: 6Gi
+    limits.cpu: "7"
+    requests.memory: 4Gi
+    limits.memory: 13Gi
     requests.ephemeral-storage: 6Gi
     limits.ephemeral-storage: 12Gi
     requests.storage: "0"
@@ -57,9 +57,9 @@ metadata: {name: function-builds, namespace: {{ $namespace }}, annotations: {arg
 spec:
   limits:
     - type: Container
-      defaultRequest: {cpu: "1", memory: 1Gi, ephemeral-storage: 2Gi}
+      defaultRequest: {cpu: 100m, memory: 64Mi, ephemeral-storage: 64Mi}
       default: {cpu: "2", memory: 2Gi, ephemeral-storage: 4Gi}
-      max: {cpu: "2", memory: 2Gi, ephemeral-storage: 4Gi}
+      max: {cpu: "2", memory: 4Gi, ephemeral-storage: 4Gi}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -94,7 +94,7 @@ data:
     import {readFileSync} from 'node:fs';
     createServer({key: readFileSync('/tls/tls.key'), cert: readFileSync('/tls/tls.crt')}, (req, res) => {
       // Uploads only. Authentication and build ownership are checked by Falcone.
-      if (req.method !== 'POST' || !/^\/v1\/platform\/functions\/builds\/[A-Za-z0-9_-]+\/upload$/.test(req.url)) {
+      if (req.method !== 'POST' || !/^\/v1\/internal\/function-builds\/[A-Za-z0-9_-]+\/result$/.test(req.url)) {
         res.writeHead(404); res.end(); return;
       }
       const upstream = request({hostname: '127.0.0.1', port: 8080, method: 'POST', path: req.url,

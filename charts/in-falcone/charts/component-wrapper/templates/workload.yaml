@@ -420,10 +420,10 @@ spec:
             - {name: FUNCTIONS_BUILD_NAMESPACE, value: "{{ .Release.Name }}-function-builds"}
             - {name: FUNCTIONS_BUILDER_IMAGE, value: {{ .Values.global.functionBuilds.builderImage | quote }}}
             - {name: FUNCTIONS_BUILD_MAX_CONCURRENT, value: {{ .Values.global.functionBuilds.maxConcurrent | quote }}}
-            - {name: FUNCTIONS_BUILD_UPLOAD_URL, value: "https://falcone-function-build-upload.internal:8444"}
+            - {name: FUNCTIONS_BUILD_UPLOAD_URL_BASE, value: "https://falcone-function-build-upload.internal:8444"}
             - name: FUNCTIONS_BUILD_UPLOAD_HOST_IP
               valueFrom: {fieldRef: {fieldPath: status.podIP}}
-            - {name: FUNCTIONS_BUILD_UPLOAD_CA, value: /var/run/falcone/build-upload-ca/ca.pem}
+            - {name: FUNCTIONS_BUILD_UPLOAD_CA_FILE, value: /var/run/falcone/build-upload-ca/ca.pem}
             {{- end }}
             {{- if $alphaFunctions }}
             - {name: FUNCTIONS_NATIVE_ALPHA, value: "true"}

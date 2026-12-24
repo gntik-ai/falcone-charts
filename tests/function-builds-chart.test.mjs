@@ -3,6 +3,8 @@ import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
+import {createServer, request} from 'node:http';
+import {once} from 'node:events';
 import {render, run, umbrellaChart} from './blackbox/fixtures/blackbox.mjs';
 
 const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
@@ -19,7 +21,7 @@ test('disabled builds leave staging manifests unchanged', () => {
   assert.equal(off.objects.some(o => o.metadata.name.includes('function-build')), false);
   assert.equal(off.text.includes('FUNCTIONS_SOURCE_BUILD'), false);
 });
-test('build namespace restricts all pods to control plane TLS upload only', () => {
+test('build namespace restricts all pods to control plane TLS upload only, without DNS', () => {
   assert.equal(on.objects.find(o => o.kind === 'Namespace' && o.metadata.name === namespace).metadata.labels['pod-security.kubernetes.io/enforce'], 'restricted');
   const policies = scoped.filter(o => o.kind === 'NetworkPolicy');
   assert.equal(policies.length, 2);
@@ -50,10 +52,19 @@ test('control plane receives build contract and TLS references only when enabled
   assert.equal(env.FUNCTIONS_BUILD_NAMESPACE, namespace);
   assert.equal(env.FUNCTIONS_BUILDER_IMAGE, image);
   assert.equal(env.FUNCTIONS_BUILD_MAX_CONCURRENT, '2');
+  const host = 'falcone-function-build-upload.internal';
+  assert.equal(env.FUNCTIONS_BUILD_UPLOAD_URL_BASE, `https://${host}:8444`);
+  for (const name of ['FUNCTIONS_BUILD_UPLOAD_URL', 'FUNCTIONS_BUILD_UPLOAD_CA']) assert.equal(env[name], undefined);
+  const service = on.objects.find(o => o.kind === 'Service' && o.metadata.name === 'falcone-bbx-function-build-upload');
+  assert.equal(service, undefined);
   assert.deepEqual(env.FUNCTIONS_BUILD_UPLOAD_HOST_IP, {fieldRef: {fieldPath: 'status.podIP'}});
-  assert.ok(env.FUNCTIONS_BUILD_UPLOAD_URL.startsWith('https://'));
+  const cert = on.objects.find(o => o.kind === 'Certificate' && o.spec.dnsNames.includes(host));
+  const tlsVolume = pod.volumes.find(v => v.name === 'build-upload-tls');
+  assert.equal(tlsVolume.secret.secretName, cert.spec.secretName);
+  const caVolume = pod.volumes.find(v => v.name === 'build-upload-ca');
+  assert.equal(caVolume.configMap.name, 'in-falcone-alpha-functions-identity-ca');
   const main = pod.containers.find(c => c.name === 'control-plane');
-  assert.ok(main.volumeMounts.some(m => env.FUNCTIONS_BUILD_UPLOAD_CA.startsWith(m.mountPath)));
+  assert.ok(main.volumeMounts.some(m => env.FUNCTIONS_BUILD_UPLOAD_CA_FILE.startsWith(m.mountPath)));
   assert.ok(pod.containers.some(c => c.name === 'function-build-upload-tls'));
 });
 test('tag images, production, non-staging, missing alpha and excessive concurrency are refused', () => {
@@ -81,16 +92,86 @@ test('TLS relay refuses unrelated routes and forwards uploads only to loopback',
     }}; },
     request: options => { forwarded = options; return {on() {}, destroy() {}}; },
   });
-  for (const [method, url] of [['GET', '/v1/platform/functions/builds/id/upload'],
-    ['POST', '/admin'], ['POST', '/v1/platform/functions/builds/../upload'],
-    ['POST', '/v1/platform/functions/builds/id/upload?redirect=elsewhere']]) {
+  for (const [method, url] of [['GET', '/v1/internal/function-builds/id/result'],
+    ['POST', '/admin'], ['POST', '/v1/platform/functions/builds/id/upload'], ['POST', '/v1/internal/function-builds/../result'],
+    ['POST', '/v1/internal/function-builds/id/result?redirect=elsewhere']]) {
     let status;
     handler({method, url}, {writeHead: value => {status = value;}, end() {}});
     assert.equal(status, 404); assert.equal(forwarded, undefined);
   }
-  handler({method: 'POST', url: '/v1/platform/functions/builds/build-id/upload',
+  handler({method: 'POST', url: '/v1/internal/function-builds/build-id/result',
     headers: {}, on() {}, pipe() {}}, {});
   assert.equal(forwarded.hostname, '127.0.0.1');
   assert.equal(forwarded.port, 8080);
   assert.equal(forwarded.method, 'POST');
+  assert.equal(forwarded.path, '/v1/internal/function-builds/build-id/result');
+});
+
+// Helm reuse-values may omit defaults introduced since the original install.
+test('historical values without functionBuilds still render with builds disabled', () => {
+  const historical = render(umbrellaChart, [...args, '--set', 'global.functionBuilds=null']);
+  assert.equal(historical.text, off.text);
+});
+
+test('limits and quota admit three two-container builds with bounded scratch storage', () => {
+  const limits = scoped.find(o => o.kind === 'LimitRange').spec.limits[0];
+  const quota = scoped.find(o => o.kind === 'ResourceQuota').spec.hard;
+  const quantity = value => {
+    const [, n, unit = ''] = String(value).match(/^(\d+)(m|Mi|Gi)?$/);
+    return Number(n) * ({m: 0.001, Mi: 2 ** 20, Gi: 2 ** 30, '': 1}[unit]);
+  };
+  const containers = [
+    {requests: {cpu: '500m', memory: '1Gi', 'ephemeral-storage': '1Gi'}, limits: {cpu: '2', memory: '4Gi', 'ephemeral-storage': '3Gi'}},
+    {limits: {cpu: '200m', memory: '128Mi', 'ephemeral-storage': '64Mi'}},
+  ];
+  for (const resource of ['cpu', 'memory', 'ephemeral-storage']) {
+    for (const container of containers) {
+      assert.ok(quantity(container.limits[resource]) <= quantity(limits.max[resource]));
+      assert.ok(quantity(container.requests?.[resource] ?? limits.defaultRequest[resource]) <= quantity(container.limits[resource]));
+    }
+    for (const type of ['requests', 'limits']) {
+      const total = containers.reduce((sum, c) => sum + quantity(c[type]?.[resource] ?? limits.defaultRequest[resource]), 0);
+      assert.ok(3 * total <= quantity(quota[`${type}.${resource}`]));
+    }
+  }
+  // work, build tmp, output and upload tmp emptyDirs fit the pod storage limit.
+  assert.ok(quantity('2Gi') + quantity('768Mi') + 2 * quantity('64Mi') <= quantity('3Gi') + quantity('64Mi'));
+});
+
+test('rendered relay forwards a POST to the real Falcone result route', async t => {
+  const upstream = createServer(async (req, res) => {
+    assert.equal(req.method, 'POST');
+    assert.equal(req.url, '/v1/internal/function-builds/build-id/result');
+    assert.equal(req.headers.authorization, 'Bearer test-placeholder');
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    assert.equal(body, 'build-result');
+    res.writeHead(202);
+    res.end('accepted');
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => upstream.close());
+  let relay;
+  const source = on.objects.find(o => o.kind === 'ConfigMap' && o.metadata.name.endsWith('-function-build-upload')).data['relay.mjs'];
+  // Exercise the rendered HTTP handler over sockets; cert-manager owns TLS material.
+  runInNewContext(source.replace(/^import .*;$/gm, ''), {
+    readFileSync: () => 'in-memory-test-placeholder',
+    createServer: (_tls, handler) => {
+      relay = createServer(handler);
+      return {listen: () => relay.listen(0, '127.0.0.1')};
+    },
+    request: (options, callback) => {
+      assert.equal(options.hostname, '127.0.0.1');
+      assert.equal(options.port, 8080);
+      return request({...options, port: upstream.address().port}, callback);
+    },
+  });
+  await once(relay, 'listening');
+  t.after(() => relay.close());
+  const response = await fetch(`http://127.0.0.1:${relay.address().port}/v1/internal/function-builds/build-id/result`, {
+    method: 'POST', headers: {authorization: 'Bearer test-placeholder'}, body: 'build-result',
+  });
+  assert.equal(response.status, 202);
+  assert.equal(await response.text(), 'accepted');
 });
