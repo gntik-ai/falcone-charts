@@ -316,6 +316,19 @@
             "componentOciDigest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" }
           }
         },
+        "functionBuilds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "builderImage", "testers", "maxConcurrent"],
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "builderImage": {"type": "string", "pattern": "^$|^[a-zA-Z0-9][a-zA-Z0-9./_-]*@sha256:[a-f0-9]{64}$"},
+            "testers": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1, "pattern": "^[^,\\s]+$"}},
+            "maxConcurrent": {"type": "integer", "minimum": 1, "maximum": 2}
+          },
+          "if": {"properties": {"enabled": {"const": true}}},
+          "then": {"properties": {"builderImage": {"minLength": 1}}}
+        },
         "alphaFunctions": {
           "type": "object",
           "additionalProperties": false,

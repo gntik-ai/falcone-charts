@@ -265,3 +265,43 @@ the native sidecar and storage; existing off/production cases remain covered.
 After merge, the administrator syncs falcone-staging and verifies a new/updated
 component is invoked without restarting the pool, plus count-only sync logs.
 Local tests do not establish deployment success. Rollback: revert the merge.
+
+## Beta source builds (disabled)
+
+Source builds are for the administrator and named testers only on falcone-staging.
+The confinement is not security-qualified. Do not enable it for production or
+untrusted users. This chart change does not enable builds on staging; a follow-up
+must supply the published digest-pinned builder image and the tester identities.
+
+`global.functionBuilds` defaults to `enabled: false`, `builderImage: ""`,
+`testers: []`, and `maxConcurrent: 2` (allowed range 1–2). Enabling requires
+`global.alphaFunctions.enabled`, alpha bootstrap and the staging environment.
+The control plane enforces the administrator/tester allowlist and concurrency;
+the chart supplies `FUNCTIONS_SOURCE_BUILD=beta`, comma-separated
+`FUNCTIONS_SOURCE_BUILD_TESTERS`, `FUNCTIONS_BUILD_NAMESPACE`,
+`FUNCTIONS_BUILDER_IMAGE` and `FUNCTIONS_BUILD_MAX_CONCURRENT`.
+
+The `<release>-function-builds` namespace enforces restricted Pod Security,
+blocks ingress and all egress except TCP 8444 to control-plane pods, and has
+quotas for three Jobs/pods, CPU, memory and ephemeral storage. Persistent storage
+is prohibited. The control-plane service account receives only namespaced build
+Job/ConfigMap/Secret create/get/list/delete and Pod get/list permissions.
+Build pods must disable service-account token automounting, use restricted pod
+security settings and bounded emptyDir storage; the companion Falcone code owns
+Job creation and cleanup. No builder image or Falcone implementation is supplied
+here.
+
+Upload transport follows the alpha relay TLS pattern: cert-manager generates
+the certificate, and the existing CA publisher exposes only its public CA.
+`FUNCTIONS_BUILD_UPLOAD_URL` is `https://falcone-function-build-upload.internal:8444`;
+`FUNCTIONS_BUILD_UPLOAD_CA` points to the mounted public PEM. Falcone must copy
+that public CA into each build and use `FUNCTIONS_BUILD_UPLOAD_HOST_IP` (the
+creating control-plane pod's IP) as a host alias for the upload hostname. No DNS
+is permitted. The TLS sidecar accepts only POST
+`/v1/platform/functions/builds/<build-id>/upload` and forwards to the local
+control plane, which must authenticate the upload and check build ownership.
+This transport contract must be matched by the companion implementation before
+enabling the feature. A control-plane pod replacement requires retrying its
+outstanding builds. No Secret values are rendered by this feature.
+
+Rollback: set `global.functionBuilds.enabled=false`.

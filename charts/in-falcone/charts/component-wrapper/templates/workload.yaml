@@ -1,4 +1,5 @@
 {{- define "component-wrapper.workload" -}}
+{{- $functionBuilds := and (eq (.Values.wrapper.componentId | default "") "control-plane") (dig "enabled" false (.Values.global.functionBuilds | default dict)) -}}
 {{- $alphaFunctions := and (eq (.Values.wrapper.componentId | default "") "control-plane") (dig "enabled" false (.Values.global.alphaFunctions | default dict)) (dig "enabled" false (.Values.global.alphaBootstrap | default dict)) (not (has .Values.global.environment (list "prod" "production"))) -}}
 {{- $workloadKind := .Values.wrapper.workload.kind | default "Deployment" -}}
 {{- $isLlmExecutor := eq (.Values.wrapper.componentId | default "") "control-plane-executor" -}}
@@ -385,6 +386,17 @@ spec:
         {{- end }}
       {{- end }}
       containers:
+        {{- if $functionBuilds }}
+        - name: function-build-upload-tls
+          image: {{ include "in-falcone.alphaWorkflow.engineImage" . }}
+          command: [node, /build-upload/relay.mjs]
+          ports: [{name: build-upload, containerPort: 8444}]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
+          resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 500m, memory: 128Mi}}
+          volumeMounts:
+            - {name: build-upload-script, mountPath: /build-upload, readOnly: true}
+            - {name: build-upload-tls, mountPath: /tls, readOnly: true}
+        {{- end }}
         - name: {{ include "component-wrapper.name" . }}
           image: {{ include "component-wrapper.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy | default "IfNotPresent" }}
@@ -402,6 +414,17 @@ spec:
           {{- end }}
           {{- if or $alphaProofExecutor $alphaWorkflow .Values.env (gt (len $tsEnv) 0) $isControlPlane $isFunctionSigner $knativeRuntimeConsumer $isFlowTokenConsumer $largeTasksEnabled $hasLlmProfiles }}
           env:
+            {{- if $functionBuilds }}
+            - {name: FUNCTIONS_SOURCE_BUILD, value: beta}
+            - {name: FUNCTIONS_SOURCE_BUILD_TESTERS, value: {{ join "," .Values.global.functionBuilds.testers | quote }}}
+            - {name: FUNCTIONS_BUILD_NAMESPACE, value: "{{ .Release.Name }}-function-builds"}
+            - {name: FUNCTIONS_BUILDER_IMAGE, value: {{ .Values.global.functionBuilds.builderImage | quote }}}
+            - {name: FUNCTIONS_BUILD_MAX_CONCURRENT, value: {{ .Values.global.functionBuilds.maxConcurrent | quote }}}
+            - {name: FUNCTIONS_BUILD_UPLOAD_URL, value: "https://falcone-function-build-upload.internal:8444"}
+            - name: FUNCTIONS_BUILD_UPLOAD_HOST_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - {name: FUNCTIONS_BUILD_UPLOAD_CA, value: /var/run/falcone/build-upload-ca/ca.pem}
+            {{- end }}
             {{- if $alphaFunctions }}
             - {name: FUNCTIONS_NATIVE_ALPHA, value: "true"}
             - {name: FUNCTIONS_INSTALLATION_SCOPE, value: non-production}
@@ -577,6 +600,9 @@ spec:
           {{- end }}
           {{- if or $alphaWorkflow .Values.persistence.enabled (gt (len .Values.extraVolumeMounts) 0) $tsCa $knativeRuntimeConsumer $isFunctionSigner $llmTokenEnabled }}
           volumeMounts:
+            {{- if $functionBuilds }}
+            - {name: build-upload-ca, mountPath: /var/run/falcone/build-upload-ca, readOnly: true}
+            {{- end }}
             {{- if $alphaFunctions }}
             - {name: alpha-function-ids, mountPath: /var/run/falcone/alpha-ids, readOnly: true}
             - {name: alpha-execution-key, mountPath: /var/run/falcone/alpha-execution, readOnly: true}
@@ -755,6 +781,11 @@ spec:
       {{- end }}
       {{- if or $alphaWorkflow $isControlPlane .Values.persistence.enabled (gt (len .Values.extraVolumes) 0) $tsCa $knativeRuntimeConsumer $isFunctionSigner $llmTokenEnabled }}
       volumes:
+        {{- if $functionBuilds }}
+        - {name: build-upload-script, configMap: {name: "{{ .Release.Name }}-function-build-upload"}}
+        - {name: build-upload-tls, secret: {secretName: in-falcone-alpha-functions-relay-tls, defaultMode: 0444}}
+        - {name: build-upload-ca, configMap: {name: in-falcone-alpha-functions-identity-ca}}
+        {{- end }}
         {{- if $alphaFunctions }}
         - name: alpha-function-ids
           configMap:
