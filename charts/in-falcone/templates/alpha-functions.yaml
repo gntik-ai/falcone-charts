@@ -213,6 +213,21 @@ spec:
             - {name: fetch-credential, mountPath: /etc/falcone/fetch-credential, readOnly: true}
             - {name: components, mountPath: /etc/falcone/components, readOnly: true}
             - {name: artifacts, mountPath: /var/lib/falcone/artifacts}
+        - name: component-sync
+          restartPolicy: Always
+          image: {{ include "in-falcone.alphaFunctions.pythonImage" . }}
+          command: [python3, -B, /settings/fetch.py, --sync]
+          env:
+            - {name: FALCONE_FETCH_ENDPOINT, value: "https://{{ $relay }}:8443"}
+            - {name: FALCONE_FETCH_CA, value: "1"}
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
+          resources: {requests: {cpu: 100m, memory: 32Mi, ephemeral-storage: 768Mi}, limits: {cpu: 500m, memory: 128Mi, ephemeral-storage: 768Mi}}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: identity-ca, mountPath: /etc/falcone/fetch-ca, readOnly: true}
+            - {name: fetch-credential, mountPath: /etc/falcone/fetch-credential, readOnly: true}
+            - {name: components, mountPath: /etc/falcone/components, readOnly: true}
+            - {name: artifacts, mountPath: /var/lib/falcone/artifacts}
       containers:
         - name: worker
           image: {{ include "in-falcone.alphaFunctions.workerImage" . }}
@@ -255,7 +270,7 @@ spec:
         - {name: components, emptyDir: {sizeLimit: 1Mi}}
         - {name: roots, emptyDir: {sizeLimit: 1Mi}}
         - {name: cache, emptyDir: {sizeLimit: 1Gi}}
-        - {name: artifacts, emptyDir: {sizeLimit: 64Mi}}
+        - {name: artifacts, emptyDir: {sizeLimit: 768Mi}}
         - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
 ---
 apiVersion: networking.k8s.io/v1

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 export function target(method, path, settings) {
   if (method !== 'GET') return null;
+  if (path === '/v1/platform/functions/components') return settings.controlPlane;
   if (path === '/realms/in-falcone-platform/protocol/openid-connect/certs') return settings.keycloak;
   if (/^\/v1\/platform\/functions\/[A-Za-z0-9_-]+\/components\/sha256:[a-f0-9]{64}(?:\.signature\.json)?$/.test(path))
     return settings.controlPlane;
@@ -35,14 +36,16 @@ export function verifyArtifact(raw, evidence, digest, settings, publicPem) {
 export function serve() {
   const settings = JSON.parse(readFileSync('/settings/settings.json', 'utf8'));
   return createServer({ key: readFileSync('/tls/tls.key'), cert: readFileSync('/tls/tls.crt') }, (req, res) => {
-    const verification = /^\/internal\/verify\/(sha256:[a-f0-9]{64})$/.exec(req.url);
+    const verification = /^\/internal\/verify\/(sha256:[a-f0-9]{64})(?:\/(\.fetch-[a-z0-9_]+))?$/.exec(req.url);
     if (req.method === 'GET' && verification) {
       let valid = false;
       try {
         const digest = verification[1];
         const base = `/artifacts/${digest.slice(7)}`;
-        if (statSync(`${base}.wasm`).size > 64 * 1024 * 1024 || statSync(`${base}.signature.json`).size > 16 * 1024) throw new Error('size refused');
-        valid = verifyArtifact(readFileSync(`${base}.wasm`), JSON.parse(readFileSync(`${base}.signature.json`, 'utf8')),
+        const component = verification[2] ? `/artifacts/${verification[2]}/component` : `${base}.wasm`;
+        const signature = verification[2] ? `/artifacts/${verification[2]}/signature` : `${base}.signature.json`;
+        if (statSync(component).size > 64 * 1024 * 1024 || statSync(signature).size > 16 * 1024) throw new Error('size refused');
+        valid = verifyArtifact(readFileSync(component), JSON.parse(readFileSync(signature, 'utf8')),
           digest, settings, readFileSync('/public/public-key'));
       } catch { /* Never log evidence or exception details. */ }
       res.writeHead(valid ? 204 : 422); res.end(); return;
@@ -51,7 +54,8 @@ export function serve() {
     if (!origin) { res.writeHead(404); res.end(); return; }
     const url = new URL(origin);
     const upstream = request({ hostname: url.hostname, port: url.port || 80, method: 'GET', path: req.url,
-      headers: req.headers.authorization ? { authorization: req.headers.authorization } : {}, timeout: 15000 }, response => {
+      headers: { ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}),
+        ...(req.headers['if-none-match'] ? { 'if-none-match': req.headers['if-none-match'] } : {}) }, timeout: 15000 }, response => {
       res.writeHead(response.statusCode, response.headers); response.pipe(res);
     });
     upstream.on('timeout', () => upstream.destroy());
