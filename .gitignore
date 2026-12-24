@@ -5,3 +5,6 @@
 /.native-tests.log
 __pycache__/
 *.pyc
+
+/*.log
+node_modules/

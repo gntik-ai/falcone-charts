@@ -42,7 +42,11 @@ credentials, IDs, settings, network access and limits, has no `TEMPORAL_`
 variables, and receives `FUNCTIONS_KNATIVE_AVAILABLE` from
 `global.alphaProof.knativeAvailable`. Evidence is written to
 `alpha-proof-flows-native-<pod UID>`. With Temporal enabled or omitted the
-existing proof Jobs are unchanged. No staging value is changed here.
+existing proof Jobs are unchanged. Falcone-staging now sets `temporal.enabled: false`
+in `values/staging.yaml`, after both flows and python-functions proofs passed.
+Its native proof receives `FUNCTIONS_KNATIVE_AVAILABLE=false`. To restore Temporal
+and the original proof Jobs, set `temporal.enabled: true` in that file and sync
+falcone-staging. Credentials and both Temporal PostgreSQL databases are retained.
 
 ## Flows rehearsal before the Python window
 

@@ -7,7 +7,7 @@ import {identity, prepare} from '../../../charts/in-falcone/files/alpha-proof/id
 import {cli, launch, managedApi} from '../../../charts/in-falcone/files/alpha-proof/runner.mjs';
 import {authenticate} from '../../../charts/in-falcone/files/alpha-proof/auth.mjs';
 import {render, run, combined, assertFailure, umbrellaChart, workloadPodSpecs} from '../fixtures/blackbox.mjs';
-const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
+const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]).concat(['--set', 'temporal.enabled=true']);
 const {objects, text} = render(umbrellaChart, args);
 const rehearsalRender = render(umbrellaChart, [...args, '--set', 'global.alphaProof.flowsRehearsal=true']);
 const proofView = objects => {

@@ -161,7 +161,7 @@ function verify(objects, { secretName = 'in-falcone-function-invocation',
 test('only control-plane mounts refreshable keys; executor receives no signer files in shipped profiles', () => {
   const profiles = [
     { args: [] }, { args: ['--set', 'temporal.ui.enabled=false'] },
-    { args: ['-f', 'charts/in-falcone/values/staging.yaml'] },
+    { args: ['-f', 'charts/in-falcone/values/staging.yaml', '--set', 'temporal.enabled=true'] },
     { args: ['-f', 'charts/in-falcone/values/prod.yaml'] },
     { args: ['-f', 'deploy/kind/values-kind.yaml'] },
     { args: ['-f', 'tests/e2e/values-flows-e2e.yaml', '--skip-schema-validation'] },

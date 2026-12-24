@@ -52,7 +52,7 @@ function run(command, args, options = {}) {
 const PROFILES = [
   { label: 'chart defaults', args: [] },
   { label: 'Temporal UI disabled', args: ['--set', 'temporal.ui.enabled=false'] },
-  { label: 'staging', args: ['-f', 'charts/in-falcone/values/staging.yaml'] },
+  { label: 'staging (Temporal enabled)', args: ['-f', 'charts/in-falcone/values/staging.yaml', '--set', 'temporal.enabled=true'] },
   { label: 'prod', args: ['-f', 'charts/in-falcone/values/prod.yaml'] },
   { label: 'kind', args: ['-f', 'deploy/kind/values-kind.yaml'] },
   // The flows e2e stack lives in the falcone repo (tests/e2e/stack.sh) and renders this file with

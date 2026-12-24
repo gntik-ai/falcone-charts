@@ -1,3 +1,4 @@
+import { temporalEnabledChart } from '../fixtures/staging-infrastructure/temporal-enabled-chart.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { resolve } from 'node:path'
@@ -10,7 +11,6 @@ import {
   repoRoot,
   render,
   run,
-  umbrellaChart,
   yamlDocuments,
 } from '../fixtures/blackbox.mjs'
 
@@ -18,6 +18,8 @@ import { registerRevision23PartialManualRecoveryContract } from '../fixtures/sta
 import { registerRevision23PhaseAVectorPendingProgressContract } from '../fixtures/staging-infrastructure/revision23-partial-manual-recovery-tools.mjs'
 import { registerLegacyClusterSecretStoreHandoffContract } from '../fixtures/staging-infrastructure/revision23-partial-manual-recovery-tools.mjs'
 import { registerRevision24GlobalWaitRecoveryContract } from '../fixtures/staging-infrastructure/revision23-partial-manual-recovery-tools.mjs'
+
+const umbrellaChart = temporalEnabledChart()
 
 const namedUserImages = [
   {

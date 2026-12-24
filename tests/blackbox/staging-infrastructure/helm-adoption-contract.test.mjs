@@ -1,3 +1,4 @@
+import { temporalEnabledChart } from '../fixtures/staging-infrastructure/temporal-enabled-chart.mjs'
 /**
  * Black-box regression contract for revision-20 ExternalSecret adoption.
  * The migration CLIs are exercised only through their public command surface
@@ -23,9 +24,10 @@ import {
   readYaml,
   repoRoot,
   run,
-  umbrellaChart,
   yamlDocuments,
 } from '../fixtures/blackbox.mjs'
+
+const umbrellaChart = temporalEnabledChart()
 
 const fixtureRoot = resolve(repoRoot, 'tests/blackbox/fixtures/staging-infrastructure')
 const adoptionFakeBin = resolve(repoRoot, 'tests/blackbox/fixtures/staging-helm-adoption/fake-bin')

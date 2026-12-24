@@ -12,7 +12,7 @@ import { proofScope, configure, realmTrust } from '../../../charts/in-falcone/fi
 import { refreshOnce, refresh } from '../../../charts/in-falcone/files/alpha-workflow/refresh.mjs';
 
 const files = resolve(umbrellaChart, 'files/alpha-workflow');
-const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
+const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]).concat(['--set', 'temporal.enabled=true']);
 const staging = render(umbrellaChart, args);
 const objects = staging.objects;
 const named = (kind, name) => objects.find(o => o.kind === kind && o.metadata.name === name);
