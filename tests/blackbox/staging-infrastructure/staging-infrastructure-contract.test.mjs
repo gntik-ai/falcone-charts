@@ -1,3 +1,4 @@
+import { temporalEnabledChart } from '../fixtures/staging-infrastructure/temporal-enabled-chart.mjs'
 /**
  * Black-box contracts for the revision-20 staging infrastructure repair.
  * These tests use only public Helm renders and migration CLI invocations. The
@@ -15,9 +16,10 @@ import {
   readYaml,
   repoRoot,
   run,
-  umbrellaChart,
   yamlDocuments,
 } from '../fixtures/blackbox.mjs'
+
+const umbrellaChart = temporalEnabledChart()
 
 const stagingValues = resolve(umbrellaChart, 'values/staging.yaml')
 const repairTool = resolve(umbrellaChart, 'migrations/revision-20-repair.sh')
@@ -339,7 +341,7 @@ test('staging alone selects local-path/fsn1 and renders all six exact approved d
   assert.equal(staging?.postgresqlVector?.persistence?.storageClass, 'local-path')
   assert.equal(staging?.postgresqlVector?.nodeSelector?.['topology.kubernetes.io/region'], 'fsn1')
 
-  const { objects } = render(['-f', stagingValues])
+  const { objects } = render(['-f', stagingValues, '--set', 'temporal.enabled=true'])
   const vectorPvc = named(objects, 'PersistentVolumeClaim', 'falcone-bbx-postgresql-vector-data')
   const vectorStatefulSet = named(objects, 'StatefulSet', 'falcone-bbx-postgresql-vector')
   assert.equal(vectorPvc?.spec?.storageClassName, 'local-path')

@@ -1,3 +1,4 @@
+import { temporalEnabledChart } from '../fixtures/staging-infrastructure/temporal-enabled-chart.mjs'
 /**
  * Black-box TDD for the independent reviewer blockers on the revision-20
  * staging repair. All lifecycle executions use offline fake Helm/Kubernetes
@@ -24,9 +25,10 @@ import {
   readYaml,
   repoRoot,
   run,
-  umbrellaChart,
   yamlDocuments,
 } from '../fixtures/blackbox.mjs'
+
+const umbrellaChart = temporalEnabledChart()
 
 const fixtureRoot = resolve(repoRoot, 'tests/blackbox/fixtures/staging-infrastructure')
 const fakeBin = resolve(fixtureRoot, 'fake-bin')
@@ -539,6 +541,7 @@ for (const alphaEnabled of [alphaBootstrapEnabled, !alphaBootstrapEnabled]) {
       'template', 'falcone-bbx', umbrellaChart,
       '--namespace', 'in-falcone-staging', '--include-crds', '-f', stagingValues,
       '--set', `global.alphaBootstrap.enabled=${alphaEnabled}`,
+      '--set', 'temporal.enabled=true',
     ])
     assertSuccess(render, 'canonical external-ESO staging render')
     const objects = yamlDocuments(render.stdout)

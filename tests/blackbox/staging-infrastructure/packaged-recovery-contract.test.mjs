@@ -1,3 +1,4 @@
+import { temporalEnabledChart } from '../fixtures/staging-infrastructure/temporal-enabled-chart.mjs'
 /**
  * Public package/CLI contracts for the 0.4.19 forward-recovery candidate.
  *
@@ -21,11 +22,12 @@ import {
   combined,
   readYaml,
   run,
-  umbrellaChart,
 } from '../fixtures/blackbox.mjs'
 import {
   runRevision24AuthRecovery,
 } from '../fixtures/staging-infrastructure/revision23-partial-manual-recovery-tools.mjs'
+
+const umbrellaChart = temporalEnabledChart()
 
 const targetVersion = '0.4.19'
 

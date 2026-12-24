@@ -1,3 +1,4 @@
+import { temporalEnabledChart } from '../fixtures/staging-infrastructure/temporal-enabled-chart.mjs'
 /**
  * Black-box regression contracts for fail-forward recovery from the exact
  * failed Helm revision 22 produced by the 0.4.8 Phase-A apply. The migration
@@ -21,8 +22,9 @@ import {
   combined,
   repoRoot,
   run,
-  umbrellaChart,
 } from '../fixtures/blackbox.mjs'
+
+const umbrellaChart = temporalEnabledChart()
 
 const fixtureRoot = resolve(repoRoot, 'tests/blackbox/fixtures/staging-infrastructure')
 const fakeBin = resolve(fixtureRoot, 'fake-bin')

@@ -1,3 +1,4 @@
+import { temporalEnabledChart } from '../fixtures/staging-infrastructure/temporal-enabled-chart.mjs'
 /**
  * Black-box regression contracts for revision-20 webhook signing-key custody
  * and the one admitted revision-21 failed-hook resumption. The repair CLIs are
@@ -21,8 +22,9 @@ import {
   combined,
   repoRoot,
   run,
-  umbrellaChart,
 } from '../fixtures/blackbox.mjs'
+
+const umbrellaChart = temporalEnabledChart()
 
 const fixtureRoot = resolve(repoRoot, 'tests/blackbox/fixtures/staging-infrastructure')
 const fakeBin = resolve(fixtureRoot, 'fake-bin')

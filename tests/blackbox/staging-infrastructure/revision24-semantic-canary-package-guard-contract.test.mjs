@@ -6,6 +6,8 @@
  * binary against that same archive. Only live Kubernetes/registry effects and
  * explicitly named negative render drifts are substituted.
  */
+import { temporalEnabledChart } from "../fixtures/staging-infrastructure/temporal-enabled-chart.mjs";
+
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
@@ -21,7 +23,8 @@ import {
 
 const testDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(testDirectory, "../../..");
-const chartSource = path.join(repositoryRoot, "charts/in-falcone");
+
+const chartSource = temporalEnabledChart();
 const workDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "falcone-r24-semantic-canary-bbx-"));
 
 const locateHelm = spawnSync("bash", ["-lc", "command -v helm"], {encoding: "utf8"});

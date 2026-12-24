@@ -9,14 +9,12 @@ import path from "node:path";
 import test from "node:test";
 import {fileURLToPath} from "node:url";
 
+import { temporalEnabledChart } from "./temporal-enabled-chart.mjs";
+
 const helperPath = fileURLToPath(import.meta.url);
 const helperDirectory = path.dirname(helperPath);
 const repositoryRoot = path.resolve(helperDirectory, "../../../..");
 const publicHelm = spawnSync("sh", ["-c", "command -v helm"], {encoding: "utf8"}).stdout.trim();
-const recoveryScript = path.join(
-  repositoryRoot,
-  "charts/in-falcone/migrations/revision-20-forward-recovery.sh"
-);
 const exactFixturePath = path.join(helperDirectory, "revision23-partial-manual-recovery.json");
 const exactConfirmation =
   "default/in-falcone-staging/falcone@23/in-falcone-0.4.9->in-falcone-0.4.19/" +
@@ -57,7 +55,7 @@ function runRecovery({
   confirmation = exactConfirmation,
   apply = true,
   attemptCount = 1,
-  recoveryEntrypoint = recoveryScript,
+  recoveryEntrypoint = path.join(temporalEnabledChart(), "migrations/revision-20-forward-recovery.sh"),
   invokeWithBash = false,
   entrypointArguments = [],
   packagedArchive = null,
@@ -83,7 +81,7 @@ function runRecovery({
     assert.ok(publicHelm, "the public Helm executable is required for exact r24 package rendering");
     const packaged = spawnSync(
       publicHelm,
-      ["package", path.join(repositoryRoot, "charts/in-falcone"), "--destination", scenarioDirectory],
+      ["package", temporalEnabledChart(), "--destination", scenarioDirectory],
       {cwd: repositoryRoot, encoding: "utf8"}
     );
     assert.equal(
@@ -814,7 +812,7 @@ export function runRevision24AuthRecovery({
   targetVersion = "0.4.19",
   packageDigest = revision24AuthRecoveryDigest,
   requireUpgradeRenderContext = false,
-  recoveryEntrypoint = recoveryScript,
+  recoveryEntrypoint = path.join(temporalEnabledChart(), "migrations/revision-20-forward-recovery.sh"),
   invokeWithBash = false,
   entrypointArguments = [],
   packagedArchive = null,
@@ -1238,7 +1236,7 @@ export function runRevision24DigestBoundPolicyRecovery({
   retainAuthBlockedStoreAfterCompletion = false,
   preflightLog = revision24ForcedRootSuccessLog,
   createMode = "success",
-  recoveryEntrypoint = recoveryScript,
+  recoveryEntrypoint = path.join(temporalEnabledChart(), "migrations/revision-20-forward-recovery.sh"),
   invokeWithBash = false,
   entrypointArguments = [],
   packagedArchive = null,
