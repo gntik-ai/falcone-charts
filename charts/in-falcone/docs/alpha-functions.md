@@ -108,7 +108,7 @@ not a later hook; IDs existence alone is not the ordering gate. It registers
 
 The first init is a native sidecar serving loopback TLS on a fixed hostname
 pinned through hostAliases. It permits only GET of the platform realm JWKS path
-and the scoped component/signature paths. JWKS goes to internal Keycloak and
+the component-list path and the scoped component/signature paths. JWKS goes to internal Keycloak and
 component fetches go to control-plane. The worker's pinned identity CA and
 fetch.py's documented `FALCONE_FETCH_CA` use the same certificate.
 
@@ -119,7 +119,7 @@ Falcone's Python language profile and owner-matrix toolchain version, and conver
 the public SPKI key to the documented 32-byte trust-root JSON.
 The token init reads the fetch secret from its mounted file, obtains a token
 from internal Keycloak's platform realm, and writes only the token to a
-memory-backed emptyDir. Only the fetch init reads that token. Neither the worker
+memory-backed emptyDir. Only the fetch init and sync sidecar read that token. Neither the worker
 nor control-plane receives the fetch secret or token volume. Finally fetch.py retrieves each scoped component and signature through the relay.
 It checks the digest and asks the loopback relay to verify the detached Ed25519
 signature and builder against the public component signer, using the pinned
@@ -211,3 +211,57 @@ Verify that the rerun completed and that the dispatcher token has only the worke
 audience. From 2026-12-28, verify fetch completion and an accepted native call
 with the admitted `python@0.25.1` profile. Local tests do not establish deployment
 success.
+
+
+## Issue #152 beta sync and review notes
+
+After the fixed-list init succeeds, `component-sync` runs the same Python image
+and program with `--sync` as a native sidecar (`initContainers`,
+`restartPolicy: Always`). It shares the init fetcher's identity, pinned TLS relay,
+credential projection and security settings. The worker container is unchanged.
+The artifact emptyDir is now 768Mi, with a matching 768Mi ephemeral-storage
+request and limit on the sync sidecar. This remains one non-production native
+pool in falcone-staging, gated by the existing alpha flags.
+
+Every five seconds it GETs `/v1/platform/functions/components`, forwarding
+`If-None-Match` through the relay. The scoped response is
+`{generation, components:[{action_id, revision_id, digest, size, active}]}`.
+All listed components (including inactive entries) and the fixed list are kept.
+A changed snapshot downloads missing bytes and refreshes signatures even for an
+unchanged digest. Bounded downloads, length checks, SHA256 and relay provenance
+verification complete in a private staging directory before signature-first
+rename publication. A failed transfer, verification or full volume leaves
+published files intact and does not advance the ETag. A 304 reuses the last
+successful list and still runs retention. Components absent from successful
+lists for ten minutes are removed; the fixed list is always protected.
+A 404 falls back to the fixed list and retries discovery every minute; previously
+discovered components age out under the same ten-minute retention rule. Other errors retry with
+5/10/20/40/60-second capped backoff, skip removal and never terminate the worker.
+Sync logs contain only fixed labels and counts; no identifiers, responses,
+credentials or exception text are logged.
+
+PR review statement: replacing individual files by rename is safe for complete
+file reads by the running worker, with a revision limitation. Read before this
+implementation: falcone-serverless
+[`LocalPlatform` at d7ced521, lines 145–210](https://github.com/gntik-ai/falcone-serverless/blob/d7ced5210902eea6ceb76faa2b6eebbceda5c248/worker/src/server/platform.rs#L145-L210).
+`artifact()` opens the digest-named file per request and reads it into memory;
+`verify_artifact()` separately opens the bounded signature JSON and checks it
+against the requested revision. Open descriptors survive rename/unlink, and new
+opens see complete files. Different artifact bytes have different digest names.
+The pair is not an atomic transaction: signature-first publication avoids a
+new artifact without evidence, but an invocation during publication can still
+see a missing artifact and fail. Replacing evidence for the same digest with a
+new revision can refuse an older revision (including an invocation between its
+artifact and signature opens). The worker supports only one signature per
+digest; concurrent revisions sharing bytes are not guaranteed. This chart does
+not change that worker contract. Retention can likewise refuse a late invocation
+after ten minutes of absence. These are beta limitations, not a claim of
+zero-disruption rollout.
+
+Validation: the alpha Functions suite includes local-server tests for add,
+update, same bytes/new signature, retention, partial responses, unavailable
+server, 304, 404, full volume and verification refusal. Staging rendering checks
+the native sidecar and storage; existing off/production cases remain covered.
+After merge, the administrator syncs falcone-staging and verifies a new/updated
+component is invoked without restarting the pool, plus count-only sync logs.
+Local tests do not establish deployment success. Rollback: revert the merge.

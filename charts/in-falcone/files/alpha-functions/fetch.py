@@ -9,6 +9,7 @@ import re
 import signal
 import shutil
 import ssl
+import sys
 import tempfile
 import time
 from urllib.parse import quote, urlsplit
@@ -78,14 +79,14 @@ def download(address, token, limit, destination, context=None):
         connection.close()
 
 
-def verify_artifact(endpoint, digest, context=None):
+def verify_artifact(endpoint, digest, context=None, staging=None):
     # The loopback relay uses Node's established Ed25519 verifier and the same
     # public component signer as the worker. No credential leaves this process.
     url = urlsplit(endpoint)
     connection = http.client.HTTPSConnection(url.hostname, url.port or 443,
                                               timeout=15, context=context)
     try:
-        connection.request('GET', '/internal/verify/' + digest)
+        connection.request('GET', '/internal/verify/' + digest + ('/' + staging.name if staging else ''))
         if connection.getresponse().status != 204:
             raise FetchFailure('signature_refused')
     finally:
@@ -132,7 +133,8 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     directory = Path('/var/lib/falcone/artifacts')
     try:
-        reset_directory(directory)
+        if '--sync' not in sys.argv:
+            reset_directory(directory)
     except OSError:
         print('component directory reset failed', flush=True)
         raise SystemExit(1) from None
@@ -148,7 +150,10 @@ def main():
     except Exception:
         print('component fetch configuration refused; pool remains unready', flush=True)
         raise SystemExit(1) from None
-    fetch_all(endpoint, entries, directory, context)
+    if '--sync' in sys.argv:
+        sync_forever(Synchronizer(endpoint, entries, directory, context))
+    else:
+        fetch_all(endpoint, entries, directory, context)
 
 
 def fetch_all(endpoint, entries, directory, context=None, wait=time.sleep, read_token=None):
@@ -172,6 +177,139 @@ def fetch_all(endpoint, entries, directory, context=None, wait=time.sleep, read_
                 print(f'component {index + 1}/{len(entries)} fetch attempt {attempt} failed: {reason}; pool remains unready; retrying in 30 seconds', flush=True)
                 wait(30)
     print('all listed components fetched and verified', flush=True)
+
+
+def validate_entry(entry, dynamic=False):
+    if not isinstance(entry, dict) or not re.fullmatch(r'sha256:[0-9a-f]{64}', entry.get('digest', '')):
+        raise ValueError('invalid digest')
+    if not isinstance(entry.get('action_id'), str) or not re.fullmatch(r'[A-Za-z0-9_-]+', entry['action_id']):
+        raise ValueError('invalid action')
+    if dynamic and (not isinstance(entry.get('revision_id'), str) or not entry['revision_id']
+                    or type(entry.get('active')) is not bool
+                    or type(entry.get('size')) is not int or not 0 < entry['size'] <= MAX_COMPONENT):
+        raise ValueError('invalid component')
+
+
+def component_list(endpoint, token, etag, context):
+    url = urlsplit(endpoint)
+    connection = http.client.HTTPSConnection(url.hostname, url.port or 443, timeout=15, context=context)
+    try:
+        headers = {'Authorization': 'Bearer ' + token}
+        if etag:
+            headers['If-None-Match'] = etag
+        connection.request('GET', '/v1/platform/functions/components', headers=headers)
+        response = connection.getresponse()
+        if response.status in (304, 404):
+            return response.status, None, None
+        if response.status != 200:
+            raise FetchFailure('list_refused')
+        limit = 4 * 1024 * 1024
+        raw = response.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError('list too large')
+        length = response.getheader('Content-Length')
+        if length is not None and int(length) != len(raw):
+            raise ValueError('incomplete list')
+        payload = json.loads(raw)
+        if not isinstance(payload, dict) or 'generation' not in payload or not isinstance(payload.get('components'), list):
+            raise ValueError('invalid list')
+        for entry in payload['components']:
+            validate_entry(entry, dynamic=True)
+        return 200, payload['components'], response.getheader('ETag')
+    finally:
+        connection.close()
+
+
+def sync_one(endpoint, token, entry, directory, context):
+    """Verify private staging files before changing any worker-visible name."""
+    validate_entry(entry)
+    digest = entry['digest']
+    component = directory / (digest[7:] + '.wasm')
+    signature = directory / (digest[7:] + '.signature.json')
+    url = endpoint.rstrip('/') + '/v1/platform/functions/' + quote(entry['action_id'], safe='') + '/components/' + digest
+    with tempfile.TemporaryDirectory(prefix='.fetch-', dir=directory) as temporary:
+        staging = Path(temporary)
+        staged_component = staging / 'component'
+        if component.exists():
+            # Same filesystem, no duplicate component bytes or partially written files.
+            os.link(component, staged_component)
+        else:
+            with staged_component.open('wb') as output:
+                if download(url, token, MAX_COMPONENT, output, context) != digest[7:]:
+                    raise FetchFailure('digest_mismatch')
+        if 'size' in entry and staged_component.stat().st_size != entry['size']:
+            raise ValueError('size mismatch')
+        with (staging / 'signature').open('wb') as output:
+            download(url + '.signature.json', token, MAX_SIGNATURE, output, context)
+        verify_artifact(endpoint, digest, context, staging)
+        # Atomic per file, not an atomic pair. Existing bytes are content addressed.
+        os.replace(staging / 'signature', signature)
+        if not component.exists():
+            os.replace(staged_component, component)
+
+
+class Synchronizer:
+    def __init__(self, endpoint, fixed, directory, context=None, read_token=None, clock=time.monotonic):
+        for entry in fixed:
+            validate_entry(entry)
+        self.endpoint, self.fixed, self.directory, self.context = endpoint, fixed, directory, context
+        self.read_token = read_token or (lambda: Path('/etc/falcone/fetch-credential/token').read_text().strip())
+        self.clock = clock
+        self.etag, self.entries = None, None
+        self.absent = {}
+
+    def step(self):
+        token = self.read_token()
+        if not token or any(char.isspace() for char in token):
+            raise FetchFailure('token_unavailable')
+        status, entries, etag = component_list(self.endpoint, token, self.etag, self.context)
+        if status == 304 and self.entries is None:
+            raise ValueError('unsolicited 304')
+        desired = self.entries if status == 304 else entries
+        # Compatibility mode uses only the operator's fixed list.
+        if status == 404:
+            desired = []
+        combined = {e['digest']: e for e in self.fixed}
+        combined.update({e['digest']: e for e in desired})
+        for entry in combined.values():
+            component = self.directory / (entry['digest'][7:] + '.wasm')
+            signature = self.directory / (entry['digest'][7:] + '.signature.json')
+            if status == 200 or not component.exists() or not signature.exists():
+                sync_one(self.endpoint, token, entry, self.directory, self.context)
+        # Do not advance the validator on a partial reconciliation: retry the snapshot.
+        if status == 200:
+            self.entries, self.etag = entries, etag
+        if status == 404:
+            self.etag, self.entries = None, None
+        now = self.clock()
+        for digest in combined:
+            self.absent.pop(digest, None)
+        removed = 0
+        for component in self.directory.glob('*.wasm'):
+            digest = 'sha256:' + component.stem
+            if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest) or digest in combined:
+                continue
+            since = self.absent.setdefault(digest, now)
+            if now - since >= 600:
+                component.unlink()
+                component.with_suffix('.signature.json').unlink(missing_ok=True)
+                self.absent.pop(digest, None)
+                removed += 1
+        print(f'components listed {len(combined)} removed {removed}', flush=True)
+        return 60 if status == 404 else 5
+
+
+def sync_forever(synchronizer, wait=time.sleep):
+    failures = 0
+    while True:
+        try:
+            delay = synchronizer.step()
+            failures = 0
+        except Exception:
+            failures += 1
+            delay = min(60, 5 * 2 ** min(failures - 1, 4))
+            print(f'components sync failures {failures}', flush=True)
+        wait(delay)
 
 
 if __name__ == '__main__':

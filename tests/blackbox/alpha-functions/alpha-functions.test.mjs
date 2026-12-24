@@ -53,7 +53,7 @@ test('native pool pins worker 0.2.1, Python and the public component, with no re
   assert.deepEqual(worker.startupProbe.httpGet, { path: '/startupz', port: 'probes' });
   assert.equal(worker.startupProbe.failureThreshold, 60);
   assert.equal(worker.readinessProbe.timeoutSeconds, 5);
-  assert.deepEqual(pod.initContainers.map(c => c.name), ['tls-relay', 'configure', 'fetch-token', 'component-fetcher']);
+  assert.deepEqual(pod.initContainers.map(c => c.name), ['tls-relay', 'configure', 'fetch-token', 'component-fetcher', 'component-sync']);
   assert.equal(pod.initContainers[0].restartPolicy, 'Always');
   assert.deepEqual(JSON.parse(settingsMap.data['component.json']), {
     image: 'ghcr.io/gntik-ai/in-falcone-fn-runtime@sha256:2c15daac5cd38ebbaa9cacacfd1f86754bf2decf4a7a673d459902adcbc0356c', artifactDigest,
@@ -214,6 +214,9 @@ test('fetch token uses the seeded client and keeps the secret out of argv, env, 
 });
 
 test('relay permits only GET of JWKS and scoped components, with pinned loopback TLS and restricted network', () => {
+  assert.equal(target('GET', '/v1/platform/functions/components', settings), settings.controlPlane);
+  assert.equal(target('POST', '/v1/platform/functions/components', settings), null);
+  assert.equal(target('GET', '/v1/platform/functions/components?workspace=other', settings), null);
   assert.equal(target('GET', '/realms/in-falcone-platform/protocol/openid-connect/certs', settings), settings.keycloak);
   for (const suffix of ['', '.signature.json']) assert.equal(target('GET', `/v1/platform/functions/runtime-native-function-sentinel/components/${artifactDigest}${suffix}`, settings), settings.controlPlane);
   for (const path of ['/admin', '/realms/in-falcone-platform/protocol/openid-connect/token', '/v1/platform/functions/runtime-native-function-sentinel/components/../admin', `/v1/platform/functions/runtime-native-function-sentinel/components/${artifactDigest}?x=1`])
@@ -507,4 +510,19 @@ for reason in ['http_404', 'http_401', 'connection_error', 'tls_error', 'digest_
     assert token not in output.getvalue()
 `;
   assertSuccess(run('python3', ['-B', '-c', script]), 'redacted fetch failure reasons');
+});
+
+
+test('native sync sidecar shares fetch identity, relay, image and security with bounded artifact storage', () => {
+  const init = pod.initContainers.find(c => c.name === 'component-fetcher');
+  const sync = pod.initContainers.find(c => c.name === 'component-sync');
+  assert.equal(sync.restartPolicy, 'Always');
+  assert.equal(sync.image, init.image);
+  assert.deepEqual(sync.command, [...init.command, '--sync']);
+  for (const field of ['env', 'securityContext', 'volumeMounts']) assert.deepEqual(sync[field], init[field]);
+  assert.equal(sync.resources.requests['ephemeral-storage'], '768Mi');
+  assert.equal(sync.resources.limits['ephemeral-storage'], '768Mi');
+  assert.equal(pod.volumes.find(v => v.name === 'artifacts').emptyDir.sizeLimit, '768Mi');
+  assert.equal(pod.containers.length, 1);
+  assertSuccess(run('python3', ['-B', 'tests/blackbox/alpha-functions/sync_test.py']), 'component sync local server contracts');
 });
