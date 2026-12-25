@@ -15,6 +15,23 @@ metadata:
     "helm.sh/hook": post-install,post-upgrade
     "helm.sh/hook-weight": "-2"
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+{{ include "openbao.functionInvocation.seedJobSpec" . }}
+{{- end }}
+{{- /* Plain Helm upgrade with the native workflow worker: its Deployment, the engine and the control
+       plane need Secrets from records that the hook above writes only after --wait has seen them ready.
+       This ordinary Job runs the same create-only seed before readiness. Argo CD (upgradeSemantics)
+       already runs the seed first, in sync wave 1; a fresh install has no initialized OpenBao yet. */}}
+{{- if and .Release.IsUpgrade (not (dig "gitops" "upgradeSemantics" false (.Values.global | default dict))) (eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true") }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openbao-native-worker-provision-{{ .Release.Revision }}
+  namespace: {{ .Values.openbao.namespace }}
+{{ include "openbao.functionInvocation.seedJobSpec" . }}
+{{- end }}
+
+{{- define "openbao.functionInvocation.seedJobSpec" -}}
 spec:
   backoffLimit: 2
   activeDeadlineSeconds: 300
@@ -81,4 +98,4 @@ spec:
         - name: function-invocation
           emptyDir:
             medium: Memory
-{{- end }}
+{{- end -}}

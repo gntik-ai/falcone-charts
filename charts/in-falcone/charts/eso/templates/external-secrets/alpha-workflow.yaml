@@ -51,3 +51,29 @@ spec:
         property: public-key
 {{- end }}
 {{- end }}
+
+{{- if eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true" }}
+{{- /* target suffix, record, property: the worker gets only the private key, its verifiers only the public one. */}}
+{{- range $target := list (list "" "native-worker" "private-key") (list "-public" "native-worker" "public-key") (list "-db" "native-worker-db" "value") }}
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: native-workflow-worker{{ index $target 0 }}
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  refreshInterval: {{ $.Values.eso.refreshInterval | default "1h" | quote }}
+  secretStoreRef: { name: openbao-backend, kind: ClusterSecretStore }
+  target:
+    name: in-falcone-native-workflow-worker{{ index $target 0 }}
+    creationPolicy: Orphan
+    deletionPolicy: Retain
+  data:
+    - secretKey: {{ index $target 2 }}
+      remoteRef:
+        key: alpha/workflow/{{ index $target 1 }}
+        property: {{ index $target 2 }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,224 @@
+{{- if eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true" }}
+{{- $name := printf "%s-native-workflow-worker" .Release.Name -}}
+{{- $identity := include "in-falcone.nativeWorkflowWorker.identity" . | fromJson -}}
+{{- $ids := required "global.alphaWorkflow.idsConfigMap must be non-empty for the native workflow worker" (.Values.global.alphaWorkflow.idsConfigMap | default "" | trim) -}}
+{{- $worker := .Values.workflowWorker -}}
+{{- $image := include "component-wrapper.renderImage" (dict "Values" .Values "image" $worker.image "name" "native workflow worker" "imageIdentity" "workflow-worker" "Release" .Release) -}}
+{{- $database := .Values.global.webhookDatabase -}}
+{{- $transport := .Values.global.transportSecurity | default dict -}}
+{{- $tls := $transport.enabled | default false -}}
+{{- $ca := and $tls (ne ($transport.caSecretName | default "") "") -}}
+{{- $engineUrl := printf "https://%s-alpha-workflow-engine.%s.svc:8443" .Release.Name .Release.Namespace -}}
+{{- $openshift := .Values.global.podSecurity.openshiftRestricted -}}
+{{- $roleSql := .Files.Get "files/native-workflow-worker/role.sql" -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: in-falcone-native-workflow-worker
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+data:
+  identity.json: {{ toJson $identity | quote }}
+  configure.mjs: |
+{{ .Files.Get "files/native-workflow-worker/configure.mjs" | indent 4 }}
+  probe.mjs: |
+{{ .Files.Get "files/native-workflow-worker/probe.mjs" | indent 4 }}
+  role.sql: |
+{{ $roleSql | indent 4 }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+automountServiceAccountToken: false
+---
+{{- /* An ordinary Job, not a hook: the Deployment needs the role to become ready, and Helm --wait
+       runs post-install/post-upgrade hooks only after readiness. A new name per spec and Helm revision,
+       because a Job's pod template is immutable. */}}
+{{- $roleJob := include "in-falcone.nativeWorkflowWorker.roleJobSpec" . }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: in-falcone-native-workflow-worker-role-{{ printf "%s%s" $roleJob $roleSql | sha256sum | trunc 10 }}-{{ .Release.Revision }}
+  annotations: {argocd.argoproj.io/sync-wave: "4"}
+{{ $roleJob }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: "6"}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: native-workflow-worker, app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: native-workflow-worker, app.kubernetes.io/instance: {{ .Release.Name }}}
+      annotations:
+        checksum/native-settings: {{ printf "%s%s%s" (.Files.Get "files/native-workflow-worker/configure.mjs") (.Files.Get "files/native-workflow-worker/probe.mjs") (toJson $identity) | sha256sum }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Longer than NATIVE_WORKER_GRACE_MS, so running steps can finish.
+      terminationGracePeriodSeconds: 75
+      {{- include "in-falcone.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+        {{- if not $openshift }}
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        {{- end }}
+      initContainers:
+        - name: wait-for-proof-ids
+          image: {{ $image | quote }}
+          command: [node, /scripts/configure.mjs, worker]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: ids, mountPath: /ids, readOnly: true}
+            - {name: config, mountPath: /config}
+      containers:
+        - name: native-worker
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ $worker.image.pullPolicy | default "IfNotPresent" }}
+          command: [node, dist/native-worker.js]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
+          env:
+            - {name: NATIVE_WORKER_ENGINE_URL, value: {{ $engineUrl | quote }}}
+            - {name: NATIVE_WORKER_ISSUER, value: {{ $identity.issuer | quote }}}
+            - {name: NATIVE_WORKER_AUDIENCE, value: {{ $identity.audience | quote }}}
+            - {name: NATIVE_WORKER_CALLER, value: {{ $identity.caller | quote }}}
+            - {name: NATIVE_WORKER_KEY_ID, value: {{ $identity.keyId | quote }}}
+            - {name: NATIVE_WORKER_ACTOR_SUBJECT, value: {{ $identity.actorSubject | quote }}}
+            - {name: NATIVE_WORKER_SIGNING_KEY_FILE, value: /signing/private-key}
+            - {name: NATIVE_WORKER_INVOKE_URL, value: "http://{{ .Release.Name }}-control-plane:8080"}
+            - {name: NATIVE_WORKER_INVOKE_AUDIENCE, value: {{ $identity.invokeAudience | quote }}}
+            - {name: NATIVE_WORKER_CONFIG_FILE, value: /config/native.json}
+            - {name: NATIVE_WORKER_GRACE_MS, value: "60000"}
+            - {name: WORKER_HEALTH_PORT, value: "8080"}
+            - {name: NODE_EXTRA_CA_CERTS, value: /engine-tls/tls.crt}
+            - {name: PGHOST, value: {{ tpl $database.connection.host . | quote }}}
+            - {name: PGPORT, value: {{ $database.connection.port | quote }}}
+            - {name: PGDATABASE, value: {{ $database.connection.database | quote }}}
+            - {name: PGUSER, value: falcone_native_worker}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: in-falcone-native-workflow-worker-db, key: value}
+            - name: FLOW_EXECUTION_TOKEN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ (.Values.global.flowExecutionToken | default dict).secretName | default "in-falcone-flow-execution-token" }}
+                  key: FLOW_EXECUTION_TOKEN_SECRET
+            {{- if $tls }}
+            {{- range ($transport.env | default list) }}
+            {{- if ne (.name | default "") "NODE_EXTRA_CA_CERTS" }}
+            - {{ toJson . }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+          ports:
+            - {name: health, containerPort: 8080}
+          startupProbe:
+            exec: {command: [node, /scripts/probe.mjs, startup]}
+            periodSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 24
+          livenessProbe:
+            exec: {command: [node, /scripts/probe.mjs, live]}
+            periodSeconds: 30
+            timeoutSeconds: 10
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: state, mountPath: /state}
+            - {name: signing, mountPath: /signing, readOnly: true}
+            - {name: engine-tls, mountPath: /engine-tls, readOnly: true}
+            {{- if $ca }}
+            - {name: falcone-transport-ca, mountPath: {{ $transport.caMountPath | default "/etc/falcone/tls" }}, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: scripts
+          configMap: {name: in-falcone-native-workflow-worker}
+        - name: ids
+          configMap:
+            name: {{ $ids | quote }}
+            optional: true
+            items: [{key: ids.json, path: ids.json}]
+        - {name: config, emptyDir: {}}
+        - {name: state, emptyDir: {medium: Memory, sizeLimit: 1Mi}}
+        - name: signing
+          secret:
+            secretName: in-falcone-native-workflow-worker
+            defaultMode: 0440
+            items: [{key: private-key, path: private-key}]
+        - name: engine-tls
+          secret:
+            secretName: in-falcone-alpha-workflow-engine-tls
+            items: [{key: tls.crt, path: tls.crt}]
+        {{- if $ca }}
+        - name: falcone-transport-ca
+          secret: {secretName: {{ $transport.caSecretName }}}
+        {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: native-workflow-worker, app.kubernetes.io/instance: {{ .Release.Name }}}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - podSelector:
+            matchLabels: {workflow.falcone.io/alpha: "true", workflow.falcone.io/role: engine}
+      ports: [{protocol: TCP, port: 8443}]
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "in-falcone.componentSelectorLabels" (dict "root" . "component" "controlPlane") | nindent 14 }}
+      ports: [{protocol: TCP, port: 8080}]
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "in-falcone.componentSelectorLabels" (dict "root" . "component" "postgresql") | nindent 14 }}
+      ports: [{protocol: TCP, port: 5432}]
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "in-falcone.componentSelectorLabels" (dict "root" . "component" "kafka") | nindent 14 }}
+      ports: [{protocol: TCP, port: {{ .Values.kafka.service.port }}}]
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: seaweedfs, app.kubernetes.io/component: s3}
+      ports: [{protocol: TCP, port: {{ .Values.seaweedfs.s3.port }}}]
+    # http.request and llm.complete: public addresses, as the previous workflow worker reached them.
+    # The worker's SSRF guard stays; this also denies private, link-local and metadata ranges.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+        - ipBlock:
+            cidr: "::/0"
+            except: ["::1/128", "fc00::/7", "fe80::/10"]
+{{- end }}
