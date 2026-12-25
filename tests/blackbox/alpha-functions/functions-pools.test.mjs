@@ -6,7 +6,7 @@ import { keycloakCredentials, main, register, registerPool } from '../../../char
 import { acquire } from '../../../charts/in-falcone/files/alpha-functions/token.mjs';
 import { render, run, combined, assertFailure, umbrellaChart, workloadPodSpecs } from '../fixtures/blackbox.mjs';
 import { createHash, generateKeyPairSync } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,7 +15,8 @@ const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f'
 const one = [{ name: 'alpha', tenantId: 'tenant-one', workspaceId: 'workspace-one' }];
 const two = [...one, { name: 'beta', tenantId: 'tenant-two', workspaceId: 'workspace-two' }];
 const pools = list => ['--set-json', `global.functionsPools=${JSON.stringify(list)}`];
-const none = render(umbrellaChart, args);
+// values/staging.yaml lists a pool itself, so the no-pool base sets the list empty.
+const none = render(umbrellaChart, [...args, ...pools([])]);
 const withOne = render(umbrellaChart, [...args, ...pools(one)]);
 const withTwo = render(umbrellaChart, [...args, ...pools(two)]);
 const find = (rendered, kind, name) => rendered.objects.find(o => o.kind === kind && o.metadata.name === name);
@@ -38,8 +39,56 @@ test.after(() => rmSync(mounted, { recursive: true, force: true }));
 const key = p => createHash('sha256').update(`${p.tenantId}/${p.workspaceId}`).digest('hex').slice(0, 20);
 const poolObjects = rendered => rendered.objects.filter(o => (o.metadata?.name ?? '').includes('alpha-functions-pool-'));
 
-test('no pool: an empty list renders exactly what the default renders, with no pool objects or pools file', () => {
-  assert.equal(render(umbrellaChart, [...args, ...pools([])]).text, none.text);
+test('falcone-staging lists exactly the Beta pool and renders it beside the unchanged alpha pool', () => {
+  const beta = { name: 'beta', tenantId: '52fdaf26-dc50-4b63-9baa-caf3fe8bb91f', workspaceId: '8f3a58db-6891-408e-b93e-83040d03a888' };
+  const staging = render(umbrellaChart, args);
+  assert.equal(staging.text, render(umbrellaChart, [...args, ...pools([beta])]).text);
+  for (const kind of ['Deployment', 'Service', 'ServiceAccount', 'NetworkPolicy']) assert.ok(find(staging, kind, base('beta')), kind);
+  assert.deepEqual(poolObjects(staging).filter(o => o.kind === 'Deployment').map(o => o.metadata.name), [base('beta')]);
+  assert.deepEqual(JSON.parse(find(staging, 'ConfigMap', 'in-falcone-alpha-functions-pool-beta-ids').data['ids.json']),
+    { tenantId: beta.tenantId, workspaceId: beta.workspaceId, functions: [], pool: { name: 'beta', profile: 'falcone-staging-python-pool-beta' } });
+  const fetchSecret = `in-falcone-alpha-functions-pool-${key(beta)}-fetch`;
+  assert.equal(find(staging, 'ExternalSecret', `alpha-functions-pool-${key(beta)}-fetch`).spec.target.name, fetchSecret);
+  assert.equal(find(staging, 'Deployment', base('beta')).spec.template.spec.volumes.find(v => v.name === 'fetch-secret').secret.secretName, fetchSecret);
+  const job = find(staging, 'Job', 'in-falcone-alpha-functions-pools-registration').spec.template.spec;
+  assert.deepEqual(JSON.parse(job.containers[0].env.find(e => e.name === 'FUNCTIONS_POOLS').value), [beta]);
+  assert.deepEqual(JSON.parse(find(staging, 'ConfigMap', 'in-falcone-alpha-functions-pools').data['pools.json']), [{
+    tenantId: beta.tenantId, workspaceId: beta.workspaceId, workerUrl: `http://${base('beta')}.falcone-bbx.svc:8080/v1/execute`,
+    audience: 'urn:falcone-staging:native:worker', poolProfile: 'falcone-staging-python-pool-beta',
+  }]);
+  // No secret value: the same Secret objects as without the pool, and the credential is only ever referenced.
+  const secretObjects = rendered => rendered.objects.filter(o => o.kind === 'Secret');
+  assert.deepEqual(secretObjects(staging), secretObjects(none));
+  for (const name of ['PGPASSWORD', 'KEYCLOAK_ADMIN_PASSWORD']) {
+    const entry = job.containers[0].env.find(e => e.name === name);
+    assert.ok(entry.valueFrom?.secretKeyRef && entry.value === undefined, name);
+  }
+  // Against the base: every alpha pool object is identical, and the control plane gains only the mount and variable.
+  for (const object of none.objects.filter(o => /alpha-functions(?!-pool)/.test(o.metadata.name)))
+    assert.deepEqual(find(staging, object.kind, object.metadata.name), object, `${object.kind}/${object.metadata.name}`);
+  const stripped = structuredClone(staging.objects.find(o => o.kind === 'Deployment' && o.metadata.name === 'falcone-bbx-control-plane'));
+  const { template } = stripped.spec;
+  delete template.metadata.annotations['in-falcone.io/functions-pools-checksum'];
+  template.spec.volumes = template.spec.volumes.filter(v => v.name !== 'functions-pools');
+  const container = template.spec.containers.find(c => c.name === 'control-plane');
+  container.env = container.env.filter(e => e.name !== 'NATIVE_WORKER_POOLS_FILE');
+  container.volumeMounts = container.volumeMounts.filter(m => m.name !== 'functions-pools');
+  assert.deepEqual(stripped, find(none, 'Deployment', 'falcone-bbx-control-plane'));
+});
+
+test('every other values file renders byte-identical to an empty list, with no pool', () => {
+  const directory = resolve(umbrellaChart, 'values');
+  const files = readdirSync(directory, { recursive: true }).filter(name => name.endsWith('.yaml') && name !== 'staging.yaml');
+  assert.ok(files.length > 0);
+  for (const file of files) {
+    const values = ['-f', resolve(directory, file)];
+    const plain = render(umbrellaChart, values);
+    assert.equal(plain.text, render(umbrellaChart, [...values, ...pools([])]).text, file);
+    assert.equal(poolObjects(plain).length, 0, file);
+  }
+});
+
+test('no pool: an empty list renders no pool objects or pools file', () => {
   assert.equal(poolObjects(none).length, 0);
   assert.doesNotMatch(none.text, /NATIVE_WORKER_POOLS_FILE|functions-pools|alpha-functions-pool-/);
 });
@@ -462,8 +511,8 @@ test('removed pools are disabled, not deleted, down to an empty list; other iden
 });
 
 test('the retirement flag renders only the Job for an empty list, and is off by default', () => {
-  const flag = ['--set', 'global.functionsPoolsRetire=true'];
-  assert.equal(render(umbrellaChart, [...args, '--set', 'global.functionsPoolsRetire=false']).text, none.text);
+  const flag = ['--set', 'global.functionsPoolsRetire=true', ...pools([])];
+  assert.equal(render(umbrellaChart, [...args, '--set', 'global.functionsPoolsRetire=false', ...pools([])]).text, none.text);
   const retiring = render(umbrellaChart, [...args, ...flag]);
   const id = o => `${o.kind}/${o.metadata.name}`;
   const before = new Set(none.objects.map(id));

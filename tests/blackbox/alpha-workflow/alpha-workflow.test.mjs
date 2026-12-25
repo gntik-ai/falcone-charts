@@ -23,6 +23,7 @@ const engineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:1fefa
 const workerImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:35ed6275b9549c374e15f89d9631e580de7e8aa52e9d4f068eb7ae96cb06bed7';
 const migration = named('Job', 'in-falcone-alpha-workflow-migrate-df048b7ba63e');
 const settings = JSON.parse(named('ConfigMap', 'in-falcone-alpha-workflow-settings').data['identity.json']);
+const registration = named('Job', 'in-falcone-alpha-functions-pools-registration');
 const executor = objects.find(o => o.kind === 'Deployment' && o.spec.template.spec.containers.some(c => c.name === 'control-plane-executor'));
 
 test('beta upgrade creates a new migration Job before replacing engine and worker', () => {
@@ -53,8 +54,12 @@ test('beta images stay confined to workflow workloads and Functions scripts keep
     }
     if (container.image === workerImage) assert.equal(object, deployment('worker'), context);
   }
+  // The pool registration Job is the exception: it runs the control-plane image.
+  const controlPlaneImage = containers.find(({container}) => container.name === 'control-plane').container.image;
+  for (const c of registration.spec.template.spec.containers) assert.equal(c.image, controlPlaneImage);
   const functionsScripts = containers.filter(({object, container}) =>
-    object.metadata.name.includes('alpha-functions')
+    object !== registration
+    && object.metadata.name.includes('alpha-functions')
     && container.command?.[0] === 'node');
   assert.ok(functionsScripts.length > 0, 'Functions Node script containers must be present');
   for (const {object, container} of functionsScripts) {
@@ -166,13 +171,14 @@ test('sync runs the proof seed in wave 5 after control-plane and executor', () =
   assert.equal(wave(executor), 3, 'executor must not wait for migration health');
   const seedWave = 5;
   for (const prerequisite of [controlPlane, executor]) assert.ok(wave(prerequisite) < seedWave);
-  assert.deepEqual(objects.filter(o => wave(o) === seedWave).map(o => o.metadata.name), ['in-falcone-alpha-proof-seed']);
+  assert.equal(registration.metadata.annotations['argocd.argoproj.io/hook'], 'Sync');
+  assert.deepEqual(objects.filter(o => wave(o) === seedWave).map(o => o.metadata.name).sort(), [registration.metadata.name, 'in-falcone-alpha-proof-seed'].sort());
   for (const role of ['engine', 'worker']) {
     assert.ok(wave(deployment(role)) > seedWave);
   }
   // Native CA publication and workflow migration precede the proof seed.
   assert.deepEqual(objects.filter(o => o.kind === 'Job'
-    && /alpha|proof/i.test(o.metadata.name)).map(o => o.metadata.name).sort(), [migration.metadata.name, 'in-falcone-alpha-functions-ca-publisher', 'in-falcone-alpha-proof-seed', 'in-falcone-alpha-proof-flows', 'in-falcone-alpha-proof-python-functions'].sort());
+    && /alpha|proof/i.test(o.metadata.name)).map(o => o.metadata.name).sort(), [migration.metadata.name, 'in-falcone-alpha-functions-ca-publisher', 'in-falcone-alpha-proof-seed', 'in-falcone-alpha-proof-flows', 'in-falcone-alpha-proof-python-functions', registration.metadata.name].sort());
 });
 
 test('private keys, database passwords and invoke-route mounts have separate consumers', () => {
@@ -194,8 +200,8 @@ test('private keys, database passwords and invoke-route mounts have separate con
 test('production and flag-off renders exclude every workflow alpha addition', () => {
   for (const values of [
     ['-f', resolve(umbrellaChart, 'values/prod.yaml')],
-    [...args, '--set', 'global.environment=prod', '--set', 'global.functionBuilds.enabled=false'],
-    [...args, '--set', 'global.alphaBootstrap.enabled=false', '--set', 'global.functionBuilds.enabled=false'],
+    [...args, '--set', 'global.environment=prod', '--set', 'global.functionBuilds.enabled=false', '--set-json', 'global.functionsPools=[]'],
+    [...args, '--set', 'global.alphaBootstrap.enabled=false', '--set', 'global.functionBuilds.enabled=false', '--set-json', 'global.functionsPools=[]'],
   ]) {
     const result = render(umbrellaChart, values);
     assert.doesNotMatch(result.text, /FLOWS_NATIVE_|alpha-workflow-|alpha\/workflow\/(?:worker|facade)/);

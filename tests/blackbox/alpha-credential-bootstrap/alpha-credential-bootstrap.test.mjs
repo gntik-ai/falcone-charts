@@ -241,7 +241,7 @@ test('alpha staging render, production exclusion, secret references and script s
   assert.equal(JSON.parse(payload['alpha-facade.json']).bearerOnly, true);
   assert.equal(Object.hasOwn(JSON.parse(payload['alpha-dispatcher.json']), 'secret'), false);
   assert.doesNotMatch(staging.text, /-----BEGIN (PRIVATE|PUBLIC) KEY-----\n[A-Za-z0-9+/]{20}/);
-  for (const args of [[], ['--set', 'global.alphaBootstrap=null', '--set', 'global.functionBuilds.enabled=false'], [...stagingArgs, '--set', 'global.alphaBootstrap=null', '--set', 'global.functionBuilds.enabled=false'], [...stagingArgs, '--set', 'global.alphaBootstrap.enabled=false', '--set', 'global.functionBuilds.enabled=false'], [...stagingArgs, '--set', 'global.environment=prod', '--set', 'global.functionBuilds.enabled=false'], ['-f', resolve(umbrellaChart, 'values/prod.yaml')]]) {
+  for (const args of [[], ['--set', 'global.alphaBootstrap=null', '--set', 'global.functionBuilds.enabled=false'], [...stagingArgs, '--set', 'global.alphaBootstrap=null', '--set', 'global.functionBuilds.enabled=false', '--set-json', 'global.functionsPools=[]'], [...stagingArgs, '--set', 'global.alphaBootstrap.enabled=false', '--set', 'global.functionBuilds.enabled=false', '--set-json', 'global.functionsPools=[]'], [...stagingArgs, '--set', 'global.environment=prod', '--set', 'global.functionBuilds.enabled=false', '--set-json', 'global.functionsPools=[]'], ['-f', resolve(umbrellaChart, 'values/prod.yaml')]]) {
     const rendered = render(umbrellaChart, [...args, '--set', 'temporal.enabled=true']);
     assert.doesNotMatch(rendered.text, /alpha-workflow-|alpha-key-generator|alpha-dispatcher.json|falcone-workflow-facade|secret\/alpha\/workflow/);
   }

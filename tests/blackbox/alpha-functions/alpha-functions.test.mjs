@@ -93,7 +93,9 @@ test('production and either flag off remove all native alpha bindings', () => {
     ['--skip-schema-validation', '--set', 'global.environment=production'], ['--set', 'global.environment=prod'],
     ['--set', 'global.alphaFunctions.enabled=false'], ['--set', 'global.alphaBootstrap.enabled=false'],
   ]) {
-    const result = render(umbrellaChart, [...args, ...extra, '--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true']);
+    // Staging lists a Functions pool, which is refused with alpha off or in production; these cases have none.
+    const result = render(umbrellaChart, [...args, ...extra, '--set-json', 'global.functionsPools=[]',
+      '--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true']);
     assert.equal(executorEnv(result.objects).some(e => ['FUNCTIONS_INSTALLATION_SCOPE', 'ALPHA_PROOF_SCOPE'].includes(e.name)), false);
     assert.doesNotMatch(result.text, /FUNCTIONS_NATIVE_ALPHA|FUNCTIONS_NATIVE_SIGNING|NATIVE_DISPATCHER_|NATIVE_EXECUTION_|NATIVE_WORKER_URL|alpha-functions|alpha\/functions/);
   }
