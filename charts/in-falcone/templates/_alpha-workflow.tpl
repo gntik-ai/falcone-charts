@@ -4,10 +4,10 @@ unchanged; only workflow workloads and migration opt into betaEngineImage. */}}
 ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:9e951e3fdb6f90ca2890f7ccdbd6297910639ee4c4969101964924f4e2a36a68
 {{- end -}}
 {{- define "in-falcone.alphaWorkflow.betaEngineImage" -}}
-ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:85303a8e70d1d8bafe6afe8cbda54926cc87c45dcadb6e63e2d8fa83015e5c58
+ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:1fefafd141b6d029f1fa0b5a3880f702877590b7ab2728bbe24bd0ccde78f039
 {{- end -}}
 {{- define "in-falcone.alphaWorkflow.workerImage" -}}
-ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:6f16bd8a71b6c18e6a4f80ef9b7d9091397e2f8f7fabc26147a01b7faf2a19ae
+ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:35ed6275b9549c374e15f89d9631e580de7e8aa52e9d4f068eb7ae96cb06bed7
 {{- end -}}
 {{- define "in-falcone.alphaWorkflow.security" -}}
 allowPrivilegeEscalation: false
