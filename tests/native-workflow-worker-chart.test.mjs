@@ -280,7 +280,7 @@ test('lifecycle order: credentials and role are provisioned before workload read
   assert.equal(new Set(order).size, order.length);
   // Without alphaFunctions the control plane has no wave (0) and syncs before the worker's Secrets
   // exist, so it must not require one.
-  const early = render(umbrellaChart, [...valuesFiles, ...on, '--set', 'global.alphaFunctions.enabled=false', '--set', 'global.functionBuilds.enabled=false']);
+  const early = render(umbrellaChart, [...valuesFiles, ...on, '--set', 'global.alphaFunctions.enabled=false', '--set', 'global.functionBuilds.enabled=false', '--set-json', 'global.functionsPools=[]']);
   const api = find(early.objects, 'Deployment', 'falcone-bbx-control-plane');
   assert.equal(api.metadata.annotations?.['argocd.argoproj.io/sync-wave'], undefined);
   assert.equal(api.spec.template.spec.volumes.find(v => v.name === 'flow-functions-key').secret.optional, true);

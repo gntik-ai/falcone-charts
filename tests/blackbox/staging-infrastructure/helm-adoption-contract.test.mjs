@@ -41,6 +41,10 @@ const alphaExternalSecretNames = readYaml(stagingValues).global?.alphaBootstrap?
     .concat(readYaml(stagingValues).global?.alphaFunctions?.enabled
       ? ['fetch', 'component-signer', 'component-signer-public', 'dispatcher', 'execution-key'].map((name) => `alpha-functions-${name}`)
       : [])
+    // The testers' workspace Beta Functions pool adds its own fetch ExternalSecret.
+    .concat(readYaml(stagingValues).global?.functionsPools?.length
+      ? ['alpha-functions-pool-91b66f7c18f784931c7f-fetch']
+      : [])
   : []
 const externalSecretsFixture = resolve(fixtureRoot, 'external-secrets-ready.json')
 const revision20Manifest = resolve(fixtureRoot, 'revision-20-ownership-manifest.json')

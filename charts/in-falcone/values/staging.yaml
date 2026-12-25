@@ -16,6 +16,11 @@ global:
     maxConcurrent: 2
   alphaFunctions:
     enabled: true
+  # Beta, non-production: the testers' workspace Beta (tenant default), issue #160.
+  functionsPools:
+    - name: beta
+      tenantId: 52fdaf26-dc50-4b63-9baa-caf3fe8bb91f
+      workspaceId: 8f3a58db-6891-408e-b93e-83040d03a888
   alphaBootstrap:
     enabled: true
   keycloakIssuerBaseUrl: https://iam.baas.musematic.ai
