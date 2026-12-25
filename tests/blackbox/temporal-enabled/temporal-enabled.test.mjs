@@ -101,7 +101,7 @@ test('Temporal off removes only its resources, proofs and control-plane env; rou
 
 test('Temporal off requires the non-production native Workflow alpha and a boolean value', () => {
   for (const values of [[], [...args, '--set', 'global.alphaBootstrap.enabled=false'], [...args, '--set', 'global.environment=prod']]) {
-    const result = run('helm', ['template', 'falcone-bbx', umbrellaChart, ...values, ...off]);
+    const result = run('helm', ['template', 'falcone-bbx', umbrellaChart, ...values, '--set', 'global.nativeWorkflowWorker.enabled=false', ...off]);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /temporal.enabled=false requires the native Workflow alpha/);
   }

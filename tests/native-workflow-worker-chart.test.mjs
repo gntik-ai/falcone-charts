@@ -11,8 +11,8 @@ const valuesFiles = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n =
 const on = ['--set', 'global.nativeWorkflowWorker.enabled=true'];
 const off = ['--set', 'global.nativeWorkflowWorker.enabled=false'];
 const roleJobOf = objects => objects.find(o => o.kind === 'Job' && o.metadata.name.startsWith('in-falcone-native-workflow-worker-role-'));
-const enabled = render(umbrellaChart, [...valuesFiles, ...on]);
-const disabled = render(umbrellaChart, valuesFiles);
+const enabled = render(umbrellaChart, valuesFiles);
+const disabled = render(umbrellaChart, [...valuesFiles, ...off]);
 
 const key = o => `${o.kind}/${o.metadata.name}`;
 const find = (objects, kind, name) => {
@@ -30,17 +30,28 @@ const apiContainer = controlPlane.containers.find(c => c.name === 'control-plane
 const engine = find(enabled.objects, 'Deployment', 'falcone-bbx-alpha-workflow-engine').spec.template.spec;
 const externalSecrets = new Map(enabled.objects.filter(o => o.kind === 'ExternalSecret').map(o => [o.spec.target.name, o]));
 
-test('off, the default in both staging profiles, renders nothing of it; on changes only what it needs', () => {
+test('Argo CD staging enables the worker; standalone staging and chart defaults keep it off', () => {
   // staging.yaml keeps its historical image pins, which have no native command.
   const stagingOnly = render(umbrellaChart, ['-f', resolve(umbrellaChart, 'values/staging.yaml')]);
   for (const { text } of [stagingOnly, disabled]) assert.doesNotMatch(text, /native-workflow-worker/);
-  assert.equal(disabled.text, render(umbrellaChart, [...valuesFiles, ...off]).text);
+  assert.equal(enabled.text, render(umbrellaChart, [...valuesFiles, ...on]).text);
   assert.doesNotMatch(disabled.text, /native-workflow|alpha\/workflow\/native-worker|native-worker-trust|FLOW_FUNCTIONS|NATIVE_WORKER_ENGINE/i);
   // The chart default is off.
   const defaults = run('helm', ['template', 'falcone-bbx', umbrellaChart]);
   assertSuccess(defaults, 'default render');
   assert.doesNotMatch(defaults.stdout, /native-workflow-worker/);
   const before = new Map(disabled.objects.map(o => [key(o), o]));
+  const added = enabled.objects.filter(o => !before.has(key(o))).map(key).sort();
+  assert.deepEqual(added, [
+    'ConfigMap/in-falcone-native-workflow-worker',
+    `Deployment/${native}`,
+    'ExternalSecret/native-workflow-worker',
+    'ExternalSecret/native-workflow-worker-db',
+    'ExternalSecret/native-workflow-worker-public',
+    key(roleJobOf(enabled.objects)),
+    `NetworkPolicy/${native}`,
+    `ServiceAccount/${native}`,
+  ].sort());
   const changed = enabled.objects.filter(o => before.has(key(o)) && JSON.stringify(o) !== JSON.stringify(before.get(key(o)))).map(key).sort();
   assert.deepEqual(changed, [
     'ConfigMap/openbao-policy-function-invocation',

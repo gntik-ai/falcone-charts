@@ -87,9 +87,9 @@ test('refusals: same workspace twice, same name twice, more than four, bad ids, 
   for (const environment of ['production', 'prod'])
     refused(['--skip-schema-validation', '--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true', '--set', `global.environment=${environment}`, ...pools(one)], /production scope/);
   refused(['--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true', '--set', 'global.alphaFunctions.enabled=false', ...pools(one)], /requires alphaFunctions/);
-  refused(['--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true', '--set', 'global.alphaBootstrap.enabled=false', ...pools(one)], /requires alphaFunctions/);
+  refused(['--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true', '--set', 'global.alphaBootstrap.enabled=false', '--set', 'global.nativeWorkflowWorker.enabled=false', ...pools(one)], /requires alphaFunctions/);
   // The empty list stays accepted in production scope, where it renders nothing of Functions.
-  const prod = render(umbrellaChart, [...args, '--skip-schema-validation', '--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true', '--set', 'global.environment=production', ...pools([])]);
+  const prod = render(umbrellaChart, [...args, '--skip-schema-validation', '--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true', '--set', 'global.environment=production', '--set', 'global.nativeWorkflowWorker.enabled=false', ...pools([])]);
   assert.doesNotMatch(prod.text, /alpha-functions-pool-|NATIVE_WORKER_POOLS_FILE/);
 });
 

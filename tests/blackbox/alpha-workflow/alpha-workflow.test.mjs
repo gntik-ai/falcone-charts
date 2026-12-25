@@ -197,7 +197,7 @@ test('production and flag-off renders exclude every workflow alpha addition', ()
     [...args, '--set', 'global.environment=prod', '--set', 'global.functionBuilds.enabled=false'],
     [...args, '--set', 'global.alphaBootstrap.enabled=false', '--set', 'global.functionBuilds.enabled=false'],
   ]) {
-    const result = render(umbrellaChart, values);
+    const result = render(umbrellaChart, [...values, '--set', 'global.nativeWorkflowWorker.enabled=false']);
     assert.doesNotMatch(result.text, /FLOWS_NATIVE_|alpha-workflow-|alpha\/workflow\/(?:worker|facade)/);
   }
   // #119 adds no client registration; the pre-existing #118 payload is unchanged.

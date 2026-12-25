@@ -9,32 +9,28 @@ The chart refuses it in `prod`/`production` scope and without the native engine
 
 ## Image pins and staging enablement
 
-**falcone-staging does not enable it yet.** `values/staging.yaml` keeps the
-historical digest pins of the August repair
-([inventory](staging-infrastructure-repair.md)); that `workflow-worker` image
-has no native command.
+**falcone-staging enables the native worker as of this change (#169), on
+25 December 2026.** The administrator confirmed that the `git-9cfc683` images
+contain `dist/native-worker.js` (falcone #2286, #2311) and the control plane's
+flow function-invocation route (falcone #2305). The Argo CD overlay currently pins
+`git-d1d09a7`; this change leaves those image pins unchanged. The confirmation
+covers `git-9cfc683` only. Before syncing, the administrator must confirm that
+the currently pinned images contain the required features, or that their tag
+descends from `9cfc683` and retains those features.
 
-`values/staging-argocd.yaml` replaces those pins with `sha-` style `git-<commit>`
-tags. The images must hold:
+For this sync and later image tag updates, the images must hold:
 
 | Image | Needs |
 | --- | --- |
-| `in-falcone-workflow-worker` | `dist/native-worker.js` (falcone #2286) |
+| `in-falcone-workflow-worker` | `dist/native-worker.js` (falcone #2286, #2311) |
 | `in-falcone-control-plane` | the flow function-invocation route (falcone #2305) |
 
-The source of falcone commit `36e6a29`, the tag pinned there when this was
-written, holds the worker command. The built images were not started or
-inspected for this change.
-
-To enable it on falcone-staging, after confirming the two images, add this to
-`values/staging-argocd.yaml` (not to `values/staging.yaml`, which must also
-render correctly on its own) in a reviewed change:
-
-```yaml
-global:
-  nativeWorkflowWorker:
-    enabled: true
-```
+`values/staging-argocd.yaml` sets `global.nativeWorkflowWorker.enabled=true`.
+Argo CD applies `values/staging.yaml`, `values/staging-cluster.yaml`, then
+`values/staging-argocd.yaml`, in that order. `values/staging.yaml` alone keeps
+the worker off and retains the historical digest pins of the August repair
+([inventory](staging-infrastructure-repair.md)); that `workflow-worker` image
+has no native command.
 
 It also needs `global.alphaBootstrap.enabled=true`, and the flow
 execution-token Secret ([runbook](flow-execution-token-secret.md)). Function

@@ -312,7 +312,9 @@ check('function policy selects a fixture pod and preserves isolation in every sh
   ].sort();
   const templates = podTemplateLabels(functionFixture);
   for (const overlay of overlays) {
-    const args = ['-f', overlay];
+    const args = overlay.endsWith('/staging-argocd.yaml')
+      ? ['staging', 'staging-cluster', 'staging-argocd'].flatMap(name => ['-f', `charts/in-falcone/values/${name}.yaml`])
+      : ['-f', overlay];
     // Match the existing source e2e invocation, whose environment is outside the enum.
     if (overlay === 'tests/e2e/values-flows-e2e.yaml') args.push('--skip-schema-validation');
     const policies = functionPolicies(yamlDocuments(run('helm', [
