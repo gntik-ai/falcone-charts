@@ -85,11 +85,11 @@ test('refusals: same workspace twice, same name twice, more than four, bad ids, 
   refused(pools([{ name: 'alpha', tenantId: 'tenant one', workspaceId: 'workspace-one' }]), /tenantId/);
   refused(pools([{ name: 'Alpha', tenantId: 'tenant-one', workspaceId: 'workspace-one' }]), /name/);
   for (const environment of ['production', 'prod'])
-    refused(['--skip-schema-validation', '--set', 'temporal.enabled=true', '--set', `global.environment=${environment}`, ...pools(one)], /production scope/);
-  refused(['--set', 'temporal.enabled=true', '--set', 'global.alphaFunctions.enabled=false', ...pools(one)], /requires alphaFunctions/);
-  refused(['--set', 'temporal.enabled=true', '--set', 'global.alphaBootstrap.enabled=false', ...pools(one)], /requires alphaFunctions/);
+    refused(['--skip-schema-validation', '--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true', '--set', `global.environment=${environment}`, ...pools(one)], /production scope/);
+  refused(['--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true', '--set', 'global.alphaFunctions.enabled=false', ...pools(one)], /requires alphaFunctions/);
+  refused(['--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true', '--set', 'global.alphaBootstrap.enabled=false', ...pools(one)], /requires alphaFunctions/);
   // The empty list stays accepted in production scope, where it renders nothing of Functions.
-  const prod = render(umbrellaChart, [...args, '--skip-schema-validation', '--set', 'temporal.enabled=true', '--set', 'global.environment=production', ...pools([])]);
+  const prod = render(umbrellaChart, [...args, '--skip-schema-validation', '--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true', '--set', 'global.environment=production', ...pools([])]);
   assert.doesNotMatch(prod.text, /alpha-functions-pool-|NATIVE_WORKER_POOLS_FILE/);
 });
 
@@ -474,6 +474,6 @@ test('the retirement flag renders only the Job for an empty list, and is off by 
   const job = find(retiring, 'Job', 'in-falcone-alpha-functions-pools-registration').spec.template.spec;
   assert.equal(job.containers[0].env.find(e => e.name === 'FUNCTIONS_POOLS').value, '[]');
   assert.deepEqual(job.volumes.map(v => v.name), ['scripts']);
-  refused([...flag, '--set', 'temporal.enabled=true', '--set', 'global.alphaFunctions.enabled=false'], /requires alphaFunctions/);
-  refused([...flag, '--skip-schema-validation', '--set', 'temporal.enabled=true', '--set', 'global.environment=production'], /production scope/);
+  refused([...flag, '--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true', '--set', 'global.alphaFunctions.enabled=false'], /requires alphaFunctions/);
+  refused([...flag, '--skip-schema-validation', '--set', 'global.functionBuilds.enabled=false', '--set', 'temporal.enabled=true', '--set', 'global.environment=production'], /production scope/);
 });

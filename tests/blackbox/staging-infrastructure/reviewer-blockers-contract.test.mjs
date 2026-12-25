@@ -541,6 +541,7 @@ for (const alphaEnabled of [alphaBootstrapEnabled, !alphaBootstrapEnabled]) {
       'template', 'falcone-bbx', umbrellaChart,
       '--namespace', 'in-falcone-staging', '--include-crds', '-f', stagingValues,
       '--set', `global.alphaBootstrap.enabled=${alphaEnabled}`,
+      ...(!alphaEnabled ? ['--set', 'global.functionBuilds.enabled=false'] : []),
       '--set', 'temporal.enabled=true',
     ])
     assertSuccess(render, 'canonical external-ESO staging render')

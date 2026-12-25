@@ -159,7 +159,9 @@ worker accepting the dispatcher token. Inspect logs for credential-free failure
 messages. The #121 proof Jobs own the invoke proof; local rendering does not
 establish deployed readiness or successful invocation.
 
-Rollback by reverting or disabling `global.alphaFunctions.enabled`. Argo removes
+Rollback by reverting or disabling `global.alphaFunctions.enabled`. Set
+`global.functionBuilds.enabled=false` first or together with disabling the native
+alpha, because source builds require it. Argo removes
 the pool and native settings; retained OpenBao records and ESO target Secrets
 remain for reuse, and Keycloak clients are not automatically deleted.
 
@@ -266,12 +268,19 @@ After merge, the administrator syncs falcone-staging and verifies a new/updated
 component is invoked without restarting the pool, plus count-only sync logs.
 Local tests do not establish deployment success. Rollback: revert the merge.
 
-## Beta source builds (disabled)
+## Beta source builds (staging enabled)
 
-Source builds are for the administrator and named testers only on falcone-staging.
+Source builds are enabled on falcone-staging for the administrator and named testers only:
+`superadmin`, `falcone-tester` and `falcone-developer`, with `maxConcurrent: 2`.
 The confinement is not security-qualified. Do not enable it for production or
-untrusted users. This chart change does not enable builds on staging; a follow-up
-must supply the published digest-pinned builder image and the tester identities.
+untrusted users. Defaults remain off and no other environment enables builds.
+No Functions pool is added; this change is independent of charts issue #155.
+
+The administrator approved this non-production beta on 24 December 2026.
+The builder image is pinned to
+`ghcr.io/gntik-ai/falcone-function-builder@sha256:adf14d5b202dcd15c079fa2cc0e2b690fd29ade8ae7518947aeeff507c0a5d84`.
+Administrator-provided provenance: falcone-serverless main `2b760b3a`, PR #527.
+Tags are refused.
 
 `global.functionBuilds` defaults to `enabled: false`, `builderImage: ""`,
 `testers: []`, and `maxConcurrent: 2` (allowed range 1–2). Enabling requires
@@ -289,8 +298,8 @@ is prohibited. The control-plane service account receives only namespaced build
 Job/ConfigMap/Secret create/get/list/delete and Pod get/list permissions.
 Build pods must disable service-account token automounting, use restricted pod
 security settings and bounded emptyDir storage; the companion Falcone code owns
-Job creation and cleanup. No builder image or Falcone implementation is supplied
-here.
+Job creation and cleanup. The chart configures the published builder image; the companion Falcone code
+supplies the implementation.
 
 Upload transport follows the alpha relay TLS pattern: cert-manager generates
 the certificate, and the existing CA publisher exposes only its public CA.
@@ -302,7 +311,11 @@ control plane's `status.podIP`; Falcone sets Job `hostAliases` for the URL host
 to that IP, so build pods need no DNS. The fixed hostname appears in the
 certificate's `dnsNames`. These environment names, host alias and upload route
 follow companion falcone PR #2296 (`apps/control-plane/function-builds/job.mjs`).
-`functionBuilds` must stay off until staging runs that Falcone version.
+Deployment prerequisite: falcone PR #2304 (issue #2299) must be merged, and
+staging must already run it or receive it with the same sync. After merge, the
+administrator approves and delivers the falcone-staging sync; this change does
+not start a run. After sync, the administrator builds one Function from source
+in the staging console. Local render tests do not establish deployment success.
 The TLS sidecar accepts only POST `/v1/internal/function-builds/<build-id>/result` and forwards to
 the local control plane, which authenticates the upload and checks build ownership. No Secret values are rendered by this feature.
 

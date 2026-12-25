@@ -179,8 +179,8 @@ test('private keys, database passwords and invoke-route mounts have separate con
 test('production and flag-off renders exclude every workflow alpha addition', () => {
   for (const values of [
     ['-f', resolve(umbrellaChart, 'values/prod.yaml')],
-    [...args, '--set', 'global.environment=prod'],
-    [...args, '--set', 'global.alphaBootstrap.enabled=false'],
+    [...args, '--set', 'global.environment=prod', '--set', 'global.functionBuilds.enabled=false'],
+    [...args, '--set', 'global.alphaBootstrap.enabled=false', '--set', 'global.functionBuilds.enabled=false'],
   ]) {
     const result = render(umbrellaChart, values);
     assert.doesNotMatch(result.text, /FLOWS_NATIVE_|alpha-workflow-|alpha\/workflow\/(?:worker|facade)/);
