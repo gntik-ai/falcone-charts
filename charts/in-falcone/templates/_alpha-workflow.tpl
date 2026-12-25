@@ -1,8 +1,13 @@
+{{/* Functions also consume engineImage as a Node script runtime. Keep that pin
+unchanged; only workflow workloads and migration opt into betaEngineImage. */}}
 {{- define "in-falcone.alphaWorkflow.engineImage" -}}
 ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:9e951e3fdb6f90ca2890f7ccdbd6297910639ee4c4969101964924f4e2a36a68
 {{- end -}}
+{{- define "in-falcone.alphaWorkflow.betaEngineImage" -}}
+ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:85303a8e70d1d8bafe6afe8cbda54926cc87c45dcadb6e63e2d8fa83015e5c58
+{{- end -}}
 {{- define "in-falcone.alphaWorkflow.workerImage" -}}
-ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:f035214c05eae8ec2d235f56374b46616a11d5996c0eab4ca773c2e070f664df
+ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:6f16bd8a71b6c18e6a4f80ef9b7d9091397e2f8f7fabc26147a01b7faf2a19ae
 {{- end -}}
 {{- define "in-falcone.alphaWorkflow.security" -}}
 allowPrivilegeEscalation: false
