@@ -115,6 +115,7 @@ spec:
           secret: {secretName: in-falcone-alpha-workflow-pg-migration, defaultMode: 0440}
         - name: runtime
           secret: {secretName: in-falcone-alpha-workflow-pg-runtime, defaultMode: 0440}
+{{- $nativeWorker := eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true" }}
 {{- range $role := list "engine" "worker" }}
 ---
 apiVersion: apps/v1
@@ -133,6 +134,9 @@ spec:
       labels: {workflow.falcone.io/alpha: "true", workflow.falcone.io/role: {{ $role }}}
       annotations:
         checksum/alpha-settings: {{ printf "%s%s%s%s" ($.Files.Get "files/alpha-workflow/configure.mjs") ($.Files.Get "files/alpha-workflow/refresh.mjs") (toJson $identity) (toJson $workerIdentity) | sha256sum }}
+        {{- if and $nativeWorker (eq $role "engine") }}
+        checksum/native-worker-trust: {{ printf "%s%s" ($.Files.Get "files/native-workflow-worker/configure.mjs") (include "in-falcone.nativeWorkflowWorker.identity" $) | sha256sum }}
+        {{- end }}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -161,6 +165,16 @@ spec:
             - {name: facade-public, mountPath: /public/facade, readOnly: true}
             - {name: worker-public, mountPath: /public/worker, readOnly: true}
             {{- end }}
+        {{- if and $nativeWorker (eq $role "engine") }}
+        - name: native-worker-trust
+          image: {{ include "in-falcone.alphaWorkflow.betaEngineImage" $ }}
+          command: [node, /native-settings/configure.mjs, engine]
+          securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
+          volumeMounts:
+            - {name: native-settings, mountPath: /native-settings, readOnly: true}
+            - {name: native-worker-public, mountPath: /public/native-worker, readOnly: true}
+            - {name: config, mountPath: /config}
+        {{- end }}
       containers:
         - name: {{ $role }}
           image: {{ include (ternary "in-falcone.alphaWorkflow.betaEngineImage" "in-falcone.alphaWorkflow.workerImage" (eq $role "engine")) $ }}
@@ -248,6 +262,12 @@ spec:
           secret: {secretName: in-falcone-alpha-workflow-facade-public, defaultMode: 0444}
         - name: worker-public
           secret: {secretName: in-falcone-alpha-workflow-worker-public, defaultMode: 0444}
+        {{- if $nativeWorker }}
+        - name: native-settings
+          configMap: {name: in-falcone-native-workflow-worker}
+        - name: native-worker-public
+          secret: {secretName: in-falcone-native-workflow-worker-public, defaultMode: 0444}
+        {{- end }}
         - name: relay
           configMap: {name: in-falcone-alpha-workflow-relay}
         - name: tls

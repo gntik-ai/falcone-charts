@@ -20,6 +20,10 @@ spec:
         - podSelector:
             matchLabels: {falcone.dev/alpha-proof: flows}
         {{- end }}
+        {{- if eq (include "in-falcone.nativeWorkflowWorker.enabled" $) "true" }}
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: native-workflow-worker, app.kubernetes.io/instance: {{ $.Release.Name }}}
+        {{- end }}
       ports: [{protocol: TCP, port: 8443}]
     - from:
         - podSelector:

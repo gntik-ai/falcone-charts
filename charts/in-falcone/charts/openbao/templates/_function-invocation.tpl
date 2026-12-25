@@ -12,6 +12,13 @@ path "secret/data/alpha/workflow/{{ $record }}" {
   capabilities = ["read"]
 }
 {{ end }}
+{{- if eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true" }}
+{{ range $record := list "native-worker" "native-worker-db" }}
+path "secret/data/alpha/workflow/{{ $record }}" {
+  capabilities = ["read"]
+}
+{{ end }}
+{{- end }}
 {{- if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}
 {{ range $record := list "fetch" "component-signer" "execution-key" "dispatcher" }}
 path "secret/data/alpha/functions/{{ $record }}" {

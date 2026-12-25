@@ -6,6 +6,7 @@
 {{- $isLlmExecutor := eq (.Values.wrapper.componentId | default "") "control-plane-executor" -}}
 {{- $alphaProofExecutor := and $isLlmExecutor (eq (include "in-falcone.alphaProof.enabled" .) "true") -}}
 {{- $alphaWorkflow := and $isLlmExecutor (dig "enabled" false (.Values.global.alphaBootstrap | default dict)) (not (has .Values.global.environment (list "prod" "production"))) -}}
+{{- $flowFunctions := and (eq (.Values.wrapper.componentId | default "") "control-plane") (dig "enabled" false (.Values.global.nativeWorkflowWorker | default dict)) (eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true") -}}
 {{- $isJwtConsumer := has (.Values.wrapper.componentId | default "") (list "control-plane" "control-plane-executor") -}}
 {{- $omitTemporalEnv := and $isJwtConsumer (.TemporalDisabled | default false) -}}
 {{- $jwtNames := include "component-wrapper.jwtEnvNames" . | fromJsonArray -}}
@@ -453,6 +454,17 @@ spec:
             - {name: {{ $setting }}, value: {{ index $.Values.global.alphaFunctions.audiences $role | quote }}}
             {{- end }}
             {{- end }}
+            {{- if $flowFunctions }}
+            {{- $native := include "in-falcone.nativeWorkflowWorker.identity" . | fromJson }}
+            {{- if not $alphaFunctions }}
+            - {name: FUNCTIONS_INSTALLATION_SCOPE, value: non-production}
+            {{- end }}
+            - {name: FLOW_FUNCTIONS_ISSUER, value: {{ $native.issuer | quote }}}
+            - {name: FLOW_FUNCTIONS_AUDIENCE, value: {{ $native.invokeAudience | quote }}}
+            - {name: FLOW_FUNCTIONS_CALLER, value: {{ $native.caller | quote }}}
+            - {name: FLOW_FUNCTIONS_KEY_ID, value: {{ $native.keyId | quote }}}
+            - {name: FLOW_FUNCTIONS_PUBLIC_KEY_FILE, value: /var/run/falcone/flow-functions/public-key}
+            {{- end }}
             {{- if $alphaProofExecutor }}
             - {name: FUNCTIONS_INSTALLATION_SCOPE, value: non-production}
             - {name: ALPHA_PROOF_SCOPE, value: falcone-staging}
@@ -605,7 +617,7 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- if or $alphaWorkflow .Values.persistence.enabled (gt (len .Values.extraVolumeMounts) 0) $tsCa $knativeRuntimeConsumer $isFunctionSigner $llmTokenEnabled }}
+          {{- if or $flowFunctions $alphaWorkflow .Values.persistence.enabled (gt (len .Values.extraVolumeMounts) 0) $tsCa $knativeRuntimeConsumer $isFunctionSigner $llmTokenEnabled }}
           volumeMounts:
             {{- if $functionBuilds }}
             - {name: build-upload-ca, mountPath: /var/run/falcone/build-upload-ca, readOnly: true}
@@ -618,6 +630,9 @@ spec:
             {{- if $functionsPools }}
             - {name: functions-pools, mountPath: /var/run/falcone/functions-pools, readOnly: true}
             {{- end }}
+            {{- end }}
+            {{- if $flowFunctions }}
+            - {name: flow-functions-key, mountPath: /var/run/falcone/flow-functions, readOnly: true}
             {{- end }}
             {{- if $alphaWorkflow }}
             - {name: alpha-workflow-facade, mountPath: /var/run/falcone/alpha-facade, readOnly: true}
@@ -817,6 +832,12 @@ spec:
         - name: functions-pools
           configMap: {name: in-falcone-alpha-functions-pools}
         {{- end }}
+        {{- end }}
+        {{- if $flowFunctions }}
+        - name: flow-functions-key
+          # optional: without alphaFunctions this pod has no sync wave (0) and starts before the wave-2
+          # Secret exists; a required volume would stop the Argo sync there. The key is read per request.
+          secret: {secretName: in-falcone-native-workflow-worker-public, defaultMode: 0444, optional: true}
         {{- end }}
         {{- if $alphaWorkflow }}
         - name: alpha-workflow-facade

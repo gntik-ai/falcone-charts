@@ -39,6 +39,11 @@ spec:
         - podSelector:
             matchLabels:
               in-falcone.io/component: flow-audit-topic
+        {{- if eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true" }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: native-workflow-worker
+        {{- end }}
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: kafka

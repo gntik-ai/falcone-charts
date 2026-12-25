@@ -9,7 +9,7 @@ alpha_dir=/function-invocation/alpha
 mkdir -p "$alpha_dir"
 # emptyDir survives container restarts; never consume a previous handshake.
 [ ! -f "$alpha_dir/failed" ] || { echo "secret/alpha/workflow/worker generation failed" >&2; exit 1; }
-for record in worker facade invoke-route pg-migration pg-runtime dispatcher{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} functions-fetch functions-component-signer functions-execution-key functions-dispatcher{{ include "in-falcone.functionsPools.records" . }}{{ end }}; do
+for record in worker facade invoke-route pg-migration pg-runtime dispatcher{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} functions-fetch functions-component-signer functions-execution-key functions-dispatcher{{ include "in-falcone.functionsPools.records" . }}{{ end }}{{ include "in-falcone.nativeWorkflowWorker.records" . }}; do
   rm -f "$alpha_dir/$record.generate" "$alpha_dir/$record.ready" "$alpha_dir/$record.stored"
 done
 alpha_complete() {
@@ -17,11 +17,11 @@ alpha_complete() {
     bao kv get -field="$property" "$alpha_path" >/dev/null 2>&1 || return 1
   done
 }
-for record in worker facade invoke-route pg-migration pg-runtime dispatcher{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} functions-fetch functions-component-signer functions-execution-key functions-dispatcher{{ include "in-falcone.functionsPools.records" . }}{{ end }}; do
+for record in worker facade invoke-route pg-migration pg-runtime dispatcher{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} functions-fetch functions-component-signer functions-execution-key functions-dispatcher{{ include "in-falcone.functionsPools.records" . }}{{ end }}{{ include "in-falcone.nativeWorkflowWorker.records" . }}; do
   alpha_path="secret/alpha/workflow/$record"
   {{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }}case "$record" in functions-*) alpha_path="secret/alpha/functions/${record#functions-}" ;; esac{{ end }}
   alpha_properties=value
-  [ "$record" != worker ] && [ "$record" != facade ]{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} && [ "$record" != functions-component-signer ] && [ "$record" != functions-execution-key ]{{ end }} || alpha_properties="private-key public-key"
+  [ "$record" != worker ] && [ "$record" != facade ]{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} && [ "$record" != functions-component-signer ] && [ "$record" != functions-execution-key ]{{ end }}{{ if eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true" }} && [ "$record" != native-worker ]{{ end }} || alpha_properties="private-key public-key"
   if bao kv get "$alpha_path" >/dev/null 2>&1; then
     alpha_complete || { echo "$alpha_path incomplete" >&2; exit 1; }
     touch "$alpha_dir/$record.skip"
@@ -65,7 +65,7 @@ done
       D=/function-invocation/alpha
       mkdir -p "$D"
       trap 'rm -f "$D"/*.value "$D"/*.private-key "$D"/*.public-key; touch "$D/failed"' EXIT
-      for record in worker facade invoke-route pg-migration pg-runtime dispatcher{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} functions-fetch functions-component-signer functions-execution-key functions-dispatcher{{ include "in-falcone.functionsPools.records" . }}{{ end }}; do
+      for record in worker facade invoke-route pg-migration pg-runtime dispatcher{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} functions-fetch functions-component-signer functions-execution-key functions-dispatcher{{ include "in-falcone.functionsPools.records" . }}{{ end }}{{ include "in-falcone.nativeWorkflowWorker.records" . }}; do
         i=0
         until [ -f "$D/$record.generate" ]; do
           [ ! -f "$D/$record.skip" ] || break
@@ -73,7 +73,7 @@ done
           sleep 1
         done
         [ ! -f "$D/$record.skip" ] || continue
-        if [ "$record" = worker ] || [ "$record" = facade ]{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} || [ "$record" = functions-component-signer ] || [ "$record" = functions-execution-key ]{{ end }}; then
+        if [ "$record" = worker ] || [ "$record" = facade ]{{ if eq (include "in-falcone.alphaFunctions.enabled" .) "true" }} || [ "$record" = functions-component-signer ] || [ "$record" = functions-execution-key ]{{ end }}{{ if eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true" }} || [ "$record" = native-worker ]{{ end }}; then
           openssl genpkey -algorithm ED25519 -out "$D/$record.private-key" 2>/dev/null
           openssl pkey -in "$D/$record.private-key" -pubout -out "$D/$record.public-key" 2>/dev/null
         else

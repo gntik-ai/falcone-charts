@@ -262,7 +262,9 @@ test('duplicate audiences and non-HTTPS dispatcher endpoints are refused', () =>
 for (const mode of ['missing', 'existing', 'race', 'denied', 'incomplete']) {
   test(`native credential records preserve custody: ${mode}`, () => {
     const source = readFileSync(resolve(umbrellaChart, 'charts/openbao/templates/_alpha-bootstrap.tpl'), 'utf8')
-      .replace(/{{ if eq \(include "in-falcone.alphaFunctions.enabled" .\) "true" }}/g, '').replaceAll('{{ include "in-falcone.functionsPools.records" . }}', '').replaceAll('{{ end }}', '');
+      .replace(/{{ if eq \(include "in-falcone.alphaFunctions.enabled" .\) "true" }}/g, '').replaceAll('{{ include "in-falcone.functionsPools.records" . }}', '')
+      .replace(/{{ if eq \(include "in-falcone.nativeWorkflowWorker.enabled" .\) "true" }}.*?{{ end }}/g, '')
+      .replaceAll('{{ include "in-falcone.nativeWorkflowWorker.records" . }}', '').replaceAll('{{ end }}', '');
     const seed = source.split('# Alpha bootstrap:')[1].split('{{- end }}')[0];
     // Use a unique directory for empty marker files only; no credential bytes touch disk.
     const script = `

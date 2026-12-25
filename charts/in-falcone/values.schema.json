@@ -373,6 +373,11 @@
           "additionalProperties": false,
           "properties": { "idsConfigMap": { "type": "string" } }
         },
+        "nativeWorkflowWorker": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "enabled": { "type": "boolean" } }
+        },
         "alphaBootstrap": {
           "type": "object",
           "additionalProperties": false,

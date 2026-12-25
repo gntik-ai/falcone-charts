@@ -36,6 +36,10 @@ global:
   functionsPools: []
   # Set true for one sync after emptying the list, to disable the removed pools' fetch clients.
   functionsPoolsRetire: false
+  # Beta, non-production: Falcone's native workflow worker (dist/native-worker.js of the pinned
+  # workflow-worker image). Needs alphaBootstrap (the native engine); refused in production.
+  nativeWorkflowWorker:
+    enabled: false
   alphaWorkflow:
     idsConfigMap: in-falcone-alpha-proof-ids
   # Non-production alpha credentials and workflow identities; never enable in production.

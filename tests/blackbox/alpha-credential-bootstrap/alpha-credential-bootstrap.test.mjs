@@ -8,7 +8,8 @@ import { render, run, repoRoot, umbrellaChart, assertSuccess } from '../fixtures
 // These custody tests exercise the workflow-only path. Native records are covered
 // separately by alpha-functions tests with the native records enabled.
 const source = readFileSync(resolve(umbrellaChart, 'charts/openbao/templates/_alpha-bootstrap.tpl'), 'utf8')
-  .replace(/{{ if eq \(include "in-falcone.alphaFunctions.enabled" .\) "true" }}.*?{{ end }}/g, '')
+  .replace(/{{ if eq \(include "in-falcone.(?:alphaFunctions|nativeWorkflowWorker).enabled" .\) "true" }}.*?{{ end }}/g, '')
+  .replaceAll('{{ include "in-falcone.nativeWorkflowWorker.records" . }}', '')
   .replace(' || [ "$record" = functions-component-signer ]', '');
 const seed = source.split('# Alpha bootstrap:')[1].split('{{- end }}')[0];
 const records = ['worker', 'facade', 'invoke-route', 'pg-migration', 'pg-runtime', 'dispatcher'];
