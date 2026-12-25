@@ -394,8 +394,9 @@ read-only mount of ConfigMap `in-falcone-alpha-functions-pools` listing exactly
 With an empty list nothing above is rendered and the manifests are unchanged.
 
 Two things depend on Falcone, not on this chart. Sending each call to the workspace's pool is the
-companion change. A pool's component list contains only function ids in the existing native alpha
-allow list (`allowList` of the alpha proof ids ConfigMap).
+companion change. Since falcone #2299 (PR #2304), a pool's component list contains the function ids
+in the existing native alpha allow list (`allowList` of the alpha proof ids ConfigMap) and also the
+Functions whose active revision came from a succeeded source build.
 
 Requests per pool (worker 250m CPU and 1Gi, plus the relay, token and sync sidecars): 500m CPU and
 1120Mi memory, limits unchanged from the alpha pool. Four pools total 2 CPU and 4480Mi. The

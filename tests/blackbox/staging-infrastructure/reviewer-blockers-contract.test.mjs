@@ -541,7 +541,7 @@ for (const alphaEnabled of [alphaBootstrapEnabled, !alphaBootstrapEnabled]) {
       'template', 'falcone-bbx', umbrellaChart,
       '--namespace', 'in-falcone-staging', '--include-crds', '-f', stagingValues,
       '--set', `global.alphaBootstrap.enabled=${alphaEnabled}`,
-      ...(!alphaEnabled ? ['--set', 'global.functionBuilds.enabled=false'] : []),
+      ...(!alphaEnabled ? ['--set', 'global.functionBuilds.enabled=false', '--set-json', 'global.functionsPools=[]'] : []),
       '--set', 'temporal.enabled=true',
     ])
     assertSuccess(render, 'canonical external-ESO staging render')
@@ -556,6 +556,10 @@ for (const alphaEnabled of [alphaBootstrapEnabled, !alphaBootstrapEnabled]) {
     const nativeNames = alphaEnabled && readYaml(stagingValues).global?.alphaFunctions?.enabled
       ? ['fetch', 'component-signer', 'component-signer-public', 'execution-key', 'dispatcher']
         .map((name) => `ExternalSecret/in-falcone-staging/alpha-functions-${name}`)
+        // The testers' workspace Beta Functions pool adds its own fetch ExternalSecret.
+        .concat(readYaml(stagingValues).global?.functionsPools?.length
+          ? ['ExternalSecret/in-falcone-staging/alpha-functions-pool-91b66f7c18f784931c7f-fetch']
+          : [])
       : []
     const proofNames = nativeNames.length && readYaml(stagingValues).global?.alphaProof?.enabled
       ? ['credentials', 'database', 'platform']
