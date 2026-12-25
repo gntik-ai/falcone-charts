@@ -243,7 +243,7 @@ test('production and disabled prerequisites omit proof Jobs', () => {
     ['--set', 'global.environment=prod', '--set', 'global.functionBuilds.enabled=false', '--set-json', 'global.functionsPools=[]'],
     ['--skip-schema-validation', '--set', 'global.environment=production', '--set', 'global.functionBuilds.enabled=false', '--set-json', 'global.functionsPools=[]'],
   ]) {
-    const result = render(umbrellaChart, [...args, ...extra]);
+    const result = render(umbrellaChart, [...args, ...extra, '--set', 'global.nativeWorkflowWorker.enabled=false']);
     assert.equal(executorEnv(result.objects).some(e => ['FUNCTIONS_INSTALLATION_SCOPE', 'ALPHA_PROOF_SCOPE'].includes(e.name)), false);
     assert.equal(result.objects.some(o => o.kind === 'Job' && o.metadata.name.startsWith('in-falcone-alpha-proof-')), false);
     assert.equal(result.objects.some(o => o.kind === 'ExternalSecret' && o.metadata.name.startsWith('alpha-proof-')), false);

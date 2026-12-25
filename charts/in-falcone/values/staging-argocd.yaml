@@ -1,4 +1,6 @@
 global:
+  nativeWorkflowWorker:
+    enabled: true
   alphaProof:
     flowsRehearsal: false
 # Argo CD-managed staging image pins (gntik-ai/falcone#1027, falcone-charts#46/#47).

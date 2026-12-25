@@ -220,7 +220,10 @@ test('kind, OpenShift and every staging overlay pass Helm schema validation with
       .map((name) => `charts/in-falcone/values/${name}`),
   ]
   for (const overlay of overlays) {
-    const { objects } = render(umbrellaChart, ['-f', resolve(repoRoot, overlay)])
+    const args = overlay.endsWith('/staging-argocd.yaml')
+      ? ['staging', 'staging-cluster', 'staging-argocd'].flatMap(name => ['-f', resolve(umbrellaChart, `values/${name}.yaml`)])
+      : ['-f', resolve(repoRoot, overlay)]
+    const { objects } = render(umbrellaChart, args)
     assert.equal(env(objects, 'GF_AUTH_ANONYMOUS_ENABLED'), 'false', overlay)
     assert.equal(env(objects, 'GF_SECURITY_ALLOW_EMBEDDING'), 'false', overlay)
     assert.ok(!container(objects, 'observability').args.includes('--web.enable-lifecycle'), overlay)

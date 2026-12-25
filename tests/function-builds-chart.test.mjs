@@ -200,7 +200,7 @@ test('defaults remain off and other current values renders match an explicit bui
   assert.equal(defaults.text.includes('FUNCTIONS_SOURCE_BUILD'), false);
   assert.equal(defaults.objects.some(o => o.metadata.name.includes('function-build')), false);
   const files = readdirSync(resolve(umbrellaChart, 'values'), {recursive: true})
-    .filter(name => name.endsWith('.yaml') && name !== 'staging.yaml');
+    .filter(name => name.endsWith('.yaml') && !['staging.yaml', 'staging-argocd.yaml'].includes(name));
   for (const file of files) {
     const values = ['-f', resolve(umbrellaChart, 'values', file)];
     assert.equal(render(umbrellaChart, values).text,

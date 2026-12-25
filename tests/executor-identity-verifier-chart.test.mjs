@@ -3,6 +3,8 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 import { render, repoRoot, run, umbrellaChart } from './blackbox/fixtures/blackbox.mjs'
 
+const stagingArgs = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)])
+
 const verifierKeys = [
   'KEYCLOAK_ISSUER', 'KEYCLOAK_JWKS_URL', 'KEYCLOAK_AUDIENCE',
   'KEYCLOAK_TRUSTED_REALM_BASES', 'KEYCLOAK_PLATFORM_REALM', 'KEYCLOAK_PLATFORM_AUDIENCES',
@@ -12,7 +14,7 @@ const verifierKeys = [
 test('both JWT verifiers consume one exact issuer and audience policy across deployment profiles', () => {
   for (const [args, internalBase] of [
     [[], 'http://falcone-bbx-keycloak:8080/realms/'],
-    [['-f', resolve(umbrellaChart, 'values/staging-argocd.yaml')], 'http://falcone-bbx-keycloak:8080/realms/'],
+    [stagingArgs, 'http://falcone-keycloak:8080/realms/'],
     [['-f', resolve(umbrellaChart, 'values/kind-quickstart.yaml')], 'http://falcone-bbx-keycloak:8080/realms/'],
     [['-f', resolve(repoRoot, 'deploy/kind/values-production.yaml')], 'https://falcone-keycloak:8443/realms/'],
   ]) {
@@ -27,7 +29,9 @@ test('both JWT verifiers consume one exact issuer and audience policy across dep
     const checksums = []
     for (const component of ['control-plane', 'control-plane-executor']) {
       const deployment = objects.find(o => o.kind === 'Deployment' && o.metadata.name === `falcone-bbx-${component}`)
-      const env = deployment.spec.template.spec.containers[0].env
+      const container = deployment.spec.template.spec.containers.find(c => c.name === component)
+      assert.ok(container, `${component} container must render`)
+      const env = container.env
       for (const name of verifierKeys) {
         assert.equal(typeof config.data[name], 'string', name)
         assert.deepEqual(env.filter(e => e.name === name), [{ name, valueFrom: {
@@ -107,7 +111,7 @@ function executorEnv(objects) {
 
 for (const [profile, args] of [
   ['default', []],
-  ['staging', ['-f', resolve(umbrellaChart, 'values/staging-argocd.yaml')]],
+  ['staging', stagingArgs],
 ]) {
   test(`${profile} configures JWT verification without the development opt-in`, () => {
     const { objects } = render(umbrellaChart, args)
