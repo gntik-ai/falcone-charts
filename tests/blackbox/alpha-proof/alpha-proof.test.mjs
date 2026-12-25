@@ -64,7 +64,7 @@ test('Temporal off runs the native flows proof with flows mounts, identity and a
   for (const journey of journeys) assert.deepEqual(enabled.job(journey), job(journey));
   assert.equal(job('flows-native'), undefined);
   const noFunctions = render(umbrellaChart, [...args, '--set', 'temporal.enabled=false',
-    '--set', 'global.alphaFunctions.enabled=false']);
+    '--set', 'global.alphaFunctions.enabled=false', '--set', 'global.functionBuilds.enabled=false']);
   assert.equal(noFunctions.objects.some(o => o.metadata.name === name), false);
 });
 
@@ -209,7 +209,7 @@ test('Knative availability schema rejects strings and non-boolean values', () =>
 
 test('Knative availability has no effect without the alpha', () => {
   for (const base of [[], [...args, '--set', 'global.alphaProof.enabled=false'],
-    [...args, '--set', 'global.alphaFunctions.enabled=false']]) {
+    [...args, '--set', 'global.alphaFunctions.enabled=false', '--set', 'global.functionBuilds.enabled=false']]) {
     const absent = render(umbrellaChart, [...base, '--set', 'global.alphaProof.knativeAvailable=false']);
     const available = render(umbrellaChart, [...base, '--set', 'global.alphaProof.knativeAvailable=true']);
     assert.doesNotMatch(absent.text, /FUNCTIONS_KNATIVE_AVAILABLE/);
@@ -237,10 +237,10 @@ test('mounted chart-owned inputs never come from a later wave or phase', () => {
 test('production and disabled prerequisites omit proof Jobs', () => {
   for (const extra of [
     ['--set', 'global.alphaProof.enabled=false'],
-    ['--set', 'global.alphaBootstrap.enabled=false'],
-    ['--set', 'global.alphaFunctions.enabled=false'],
-    ['--set', 'global.environment=prod'],
-    ['--skip-schema-validation', '--set', 'global.environment=production'],
+    ['--set', 'global.alphaBootstrap.enabled=false', '--set', 'global.functionBuilds.enabled=false'],
+    ['--set', 'global.alphaFunctions.enabled=false', '--set', 'global.functionBuilds.enabled=false'],
+    ['--set', 'global.environment=prod', '--set', 'global.functionBuilds.enabled=false'],
+    ['--skip-schema-validation', '--set', 'global.environment=production', '--set', 'global.functionBuilds.enabled=false'],
   ]) {
     const result = render(umbrellaChart, [...args, ...extra]);
     assert.equal(executorEnv(result.objects).some(e => ['FUNCTIONS_INSTALLATION_SCOPE', 'ALPHA_PROOF_SCOPE'].includes(e.name)), false);
@@ -348,7 +348,7 @@ test('ESO renders one credentials JSON from exactly the seeded records, without 
 
 test('native alpha disabled preserves the absence of alpha-proof credentials', () => {
   // alphaProof.enabled also requires alphaFunctions.enabled.
-  const disabled = render(umbrellaChart, [...args, '--set', 'global.alphaFunctions.enabled=false']);
+  const disabled = render(umbrellaChart, [...args, '--set', 'global.alphaFunctions.enabled=false', '--set', 'global.functionBuilds.enabled=false']);
   assert.equal(disabled.objects.some(o => o.kind === 'ExternalSecret'
     && o.metadata.name === 'alpha-proof-credentials'), false);
 });

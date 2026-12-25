@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync, readdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
@@ -8,15 +8,15 @@ import {once} from 'node:events';
 import {render, run, umbrellaChart} from './blackbox/fixtures/blackbox.mjs';
 
 const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
-const image = `example/builder@sha256:${'a'.repeat(64)}`;
+const image = 'ghcr.io/gntik-ai/falcone-function-builder@sha256:adf14d5b202dcd15c079fa2cc0e2b690fd29ade8ae7518947aeeff507c0a5d84';
 const enabled = ['--set', 'global.functionBuilds.enabled=true', '--set', `global.functionBuilds.builderImage=${image}`, '--set', 'global.functionBuilds.testers[0]=named-tester'];
-const off = render(umbrellaChart, args);
-const on = render(umbrellaChart, [...args, ...enabled]);
+const off = render(umbrellaChart, [...args, '--set', 'global.functionBuilds.enabled=false']);
+const on = render(umbrellaChart, args);
 const namespace = 'falcone-bbx-function-builds';
 const scoped = on.objects.filter(o => o.metadata.namespace === namespace);
 const cp = on.objects.find(o => o.kind === 'Deployment' && o.spec.template.spec.containers.some(c => c.name === 'control-plane'));
 
-test('disabled builds leave staging manifests unchanged', () => {
+test('disabled builds remove build resources and settings', () => {
   assert.equal(render(umbrellaChart, [...args, '--set', 'global.functionBuilds.enabled=false']).text, off.text);
   assert.equal(off.objects.some(o => o.metadata.name.includes('function-build')), false);
   assert.equal(off.text.includes('FUNCTIONS_SOURCE_BUILD'), false);
@@ -48,7 +48,7 @@ test('control plane receives build contract and TLS references only when enabled
   const pod = cp.spec.template.spec;
   const env = Object.fromEntries(pod.containers.find(c => c.name === 'control-plane').env.map(e => [e.name, e.value ?? e.valueFrom]));
   assert.equal(env.FUNCTIONS_SOURCE_BUILD, 'beta');
-  assert.equal(env.FUNCTIONS_SOURCE_BUILD_TESTERS, 'named-tester');
+  assert.equal(env.FUNCTIONS_SOURCE_BUILD_TESTERS, 'superadmin,falcone-tester,falcone-developer');
   assert.equal(env.FUNCTIONS_BUILD_NAMESPACE, namespace);
   assert.equal(env.FUNCTIONS_BUILDER_IMAGE, image);
   assert.equal(env.FUNCTIONS_BUILD_MAX_CONCURRENT, '2');
@@ -68,8 +68,11 @@ test('control plane receives build contract and TLS references only when enabled
   assert.ok(pod.containers.some(c => c.name === 'function-build-upload-tls'));
 });
 test('tag images, production, non-staging, missing alpha and excessive concurrency are refused', () => {
+  const taggedImage = run('helm', ['template', 'falcone-bbx', umbrellaChart, ...args, ...enabled,
+    '--set', 'global.functionBuilds.builderImage=ghcr.io/gntik-ai/falcone-function-builder:latest']);
+  assert.notEqual(taggedImage.status, 0);
+  assert.match(taggedImage.stderr, /\/global\/functionBuilds\/builderImage/);
   for (const extra of [
-    ['--set', 'global.functionBuilds.builderImage=example/builder:latest'],
     ['--set', 'global.environment=prod'], ['--set', 'global.environment=dev'],
     ['--set', 'global.alphaFunctions.enabled=false'], ['--set', 'global.alphaBootstrap.enabled=false'],
     ['--set', 'global.functionBuilds.maxConcurrent=3'],
@@ -174,4 +177,20 @@ test('rendered relay forwards a POST to the real Falcone result route', async t 
   });
   assert.equal(response.status, 202);
   assert.equal(await response.text(), 'accepted');
+});
+
+
+// This compares current values with an explicit builds-off override, not with the base
+// commit; it checks build opt-in isolation but cannot detect unrelated drift from base.
+test('defaults remain off and other current values renders match an explicit builds-off override', () => {
+  const defaults = render(umbrellaChart);
+  assert.equal(defaults.text.includes('FUNCTIONS_SOURCE_BUILD'), false);
+  assert.equal(defaults.objects.some(o => o.metadata.name.includes('function-build')), false);
+  const files = readdirSync(resolve(umbrellaChart, 'values'), {recursive: true})
+    .filter(name => name.endsWith('.yaml') && name !== 'staging.yaml');
+  for (const file of files) {
+    const values = ['-f', resolve(umbrellaChart, 'values', file)];
+    assert.equal(render(umbrellaChart, values).text,
+      render(umbrellaChart, [...values, '--set', 'global.functionBuilds.enabled=false']).text, file);
+  }
 });

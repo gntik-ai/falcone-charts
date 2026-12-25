@@ -6,6 +6,14 @@ global:
     knativeAvailable: false
     apiUrl: https://baas.musematic.ai
     argoApplication: falcone-staging
+  functionBuilds:
+    enabled: true
+    builderImage: ghcr.io/gntik-ai/falcone-function-builder@sha256:adf14d5b202dcd15c079fa2cc0e2b690fd29ade8ae7518947aeeff507c0a5d84
+    testers:
+      - superadmin
+      - falcone-tester
+      - falcone-developer
+    maxConcurrent: 2
   alphaFunctions:
     enabled: true
   alphaBootstrap:
