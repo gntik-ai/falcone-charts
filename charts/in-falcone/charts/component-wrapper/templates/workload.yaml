@@ -136,6 +136,9 @@
   {{- end -}}
 {{- end -}}
 {{- $podAnnotations := deepCopy (default (dict) .Values.podAnnotations) -}}
+{{- if $functionBuilds -}}
+  {{- $_ := set $podAnnotations "in-falcone.io/function-build-upload-checksum" (sha256sum (include "in-falcone.functionBuildUploadScript" .)) -}}
+{{- end -}}
 {{- if $largeTasksEnabled -}}
   {{- $_ := set $podAnnotations "in-falcone.io/large-task-config-sha256" (sha256sum $largeTaskConfig) -}}
 {{- end -}}

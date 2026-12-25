@@ -5,6 +5,7 @@ import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {createServer, request} from 'node:http';
 import {once} from 'node:events';
+import {createHash} from 'node:crypto';
 import {render, run, umbrellaChart} from './blackbox/fixtures/blackbox.mjs';
 
 const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
@@ -66,6 +67,9 @@ test('control plane receives build contract and TLS references only when enabled
   const main = pod.containers.find(c => c.name === 'control-plane');
   assert.ok(main.volumeMounts.some(m => env.FUNCTIONS_BUILD_UPLOAD_CA_FILE.startsWith(m.mountPath)));
   assert.ok(pod.containers.some(c => c.name === 'function-build-upload-tls'));
+  const script = on.objects.find(o => o.kind === 'ConfigMap' && o.metadata.name.endsWith('-function-build-upload')).data['relay.mjs'];
+  assert.equal(cp.spec.template.metadata.annotations['in-falcone.io/function-build-upload-checksum'],
+    createHash('sha256').update(script.trimEnd()).digest('hex'));
 });
 test('tag images, production, non-staging, missing alpha and excessive concurrency are refused', () => {
   const taggedImage = run('helm', ['template', 'falcone-bbx', umbrellaChart, ...args, ...enabled,
@@ -96,8 +100,9 @@ test('TLS relay refuses unrelated routes and forwards uploads only to loopback',
   let handler;
   let forwarded;
   runInNewContext(source.replace(/^import .*;$/gm, ''), {
+    setInterval: () => ({unref() {}}), clearInterval() {},
     readFileSync: () => 'in-memory-test-placeholder',
-    createServer: (_tls, callback) => { handler = callback; return {listen: (port, host) => {
+    createServer: (_tls, callback) => { handler = callback; return {on() {}, listen: (port, host) => {
       assert.equal(port, 8444); assert.equal(host, '0.0.0.0');
     }}; },
     request: options => { forwarded = options; return {on() {}, destroy() {}}; },
@@ -166,10 +171,11 @@ test('rendered relay forwards a POST to the real Falcone result route', async t 
   const source = on.objects.find(o => o.kind === 'ConfigMap' && o.metadata.name.endsWith('-function-build-upload')).data['relay.mjs'];
   // Exercise the rendered HTTP handler over sockets; cert-manager owns TLS material.
   runInNewContext(source.replace(/^import .*;$/gm, ''), {
+    setInterval: () => ({unref() {}}), clearInterval() {},
     readFileSync: () => 'in-memory-test-placeholder',
     createServer: (_tls, handler) => {
       relay = createServer(handler);
-      return {listen: () => relay.listen(0, '127.0.0.1')};
+      return {on() {}, listen: () => relay.listen(0, '127.0.0.1')};
     },
     request: (options, callback) => {
       assert.equal(options.hostname, '127.0.0.1');

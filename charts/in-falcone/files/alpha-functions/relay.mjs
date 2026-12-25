@@ -33,9 +33,25 @@ export function verifyArtifact(raw, evidence, digest, settings, publicPem) {
   }))]);
   return verify(null, message, key, Buffer.from(evidence.signature));
 }
+// Poll file contents: Kubernetes projected volumes replace symlinks, not files.
+export function reloadTLS(server, directory = '/tls') {
+  let previous;
+  const timer = setInterval(() => {
+    try {
+      const key = readFileSync(`${directory}/tls.key`);
+      const cert = readFileSync(`${directory}/tls.crt`);
+      if (previous && key.equals(previous.key) && cert.equals(previous.cert)) return;
+      // Node validates the pair before replacing the context for new connections.
+      server.setSecureContext({ key, cert });
+      previous = { key, cert };
+    } catch { /* Keep serving the last valid pair and retry; never log TLS material. */ }
+  }, 2000);
+  timer.unref();
+  server.on('close', () => clearInterval(timer));
+}
 export function serve() {
   const settings = JSON.parse(readFileSync('/settings/settings.json', 'utf8'));
-  return createServer({ key: readFileSync('/tls/tls.key'), cert: readFileSync('/tls/tls.crt') }, (req, res) => {
+  const server = createServer({ key: readFileSync('/tls/tls.key'), cert: readFileSync('/tls/tls.crt') }, (req, res) => {
     const verification = /^\/internal\/verify\/(sha256:[a-f0-9]{64})(?:\/(\.fetch-[a-z0-9_]+))?$/.exec(req.url);
     if (req.method === 'GET' && verification) {
       let valid = false;
@@ -61,7 +77,9 @@ export function serve() {
     upstream.on('timeout', () => upstream.destroy());
     upstream.on('error', () => { if (!res.headersSent) res.writeHead(503); res.end(); });
     upstream.end();
-  }).listen(8443, '127.0.0.1');
+  });
+  reloadTLS(server);
+  return server.listen(8443, '127.0.0.1');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try { serve(); } catch { console.error('alpha TLS relay refused'); process.exitCode = 1; }

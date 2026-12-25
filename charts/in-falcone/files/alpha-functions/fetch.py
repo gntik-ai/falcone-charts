@@ -151,7 +151,8 @@ def main():
         print('component fetch configuration refused; pool remains unready', flush=True)
         raise SystemExit(1) from None
     if '--sync' in sys.argv:
-        sync_forever(Synchronizer(endpoint, entries, directory, context))
+        sync_forever(Synchronizer(endpoint, entries, directory, context,
+                                  ca_file='/etc/falcone/fetch-ca/ca.pem' if os.environ.get('FALCONE_FETCH_CA') else None))
     else:
         fetch_all(endpoint, entries, directory, context)
 
@@ -249,16 +250,23 @@ def sync_one(endpoint, token, entry, directory, context):
 
 
 class Synchronizer:
-    def __init__(self, endpoint, fixed, directory, context=None, read_token=None, clock=time.monotonic):
+    def __init__(self, endpoint, fixed, directory, context=None, read_token=None, clock=time.monotonic, ca_file=None):
         for entry in fixed:
             validate_entry(entry)
         self.endpoint, self.fixed, self.directory, self.context = endpoint, fixed, directory, context
         self.read_token = read_token or (lambda: Path('/etc/falcone/fetch-credential/token').read_text().strip())
+        self.ca_file, self.ca_bytes = ca_file, None
         self.clock = clock
         self.etag, self.entries = None, None
         self.absent = {}
 
     def step(self):
+        if self.ca_file:
+            ca_bytes = Path(self.ca_file).read_bytes()
+            if ca_bytes != self.ca_bytes:
+                # Build a fresh store, so removed certificates are no longer trusted.
+                context = ssl.create_default_context(cadata=ca_bytes.decode('ascii'))
+                self.context, self.ca_bytes = context, ca_bytes
         token = self.read_token()
         if not token or any(char.isspace() for char in token):
             raise FetchFailure('token_unavailable')
