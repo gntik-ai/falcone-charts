@@ -111,6 +111,12 @@ pinned through hostAliases. It permits only GET of the platform realm JWKS path
 the component-list path and the scoped component/signature paths. JWKS goes to internal Keycloak and
 component fetches go to control-plane. The worker's pinned identity CA and
 fetch.py's documented `FALCONE_FETCH_CA` use the same certificate.
+The relay polls its mounted key and certificate every two seconds, including
+projected-volume symlink replacements. A valid new pair updates the running TLS
+server; unreadable or mismatched updates retain the previous pair and are retried
+without logging TLS material. Existing connections finish normally. The component
+sync sidecar rebuilds its TLS trust store when the mounted public CA changes.
+These shared scripts also serve the additional Functions pools.
 
 Next, `files/alpha-functions/configure.mjs` waits for ids.json, refuses an
 unexpected artifact digest, and renders one components.json entry plus worker.toml
@@ -303,6 +309,9 @@ supplies the implementation.
 
 Upload transport follows the alpha relay TLS pattern: cert-manager generates
 the certificate, and the existing CA publisher exposes only its public CA.
+The `function-build-upload-tls` listener previously loaded its pair only at startup;
+it now uses the same two-second polling and TLS context replacement as the relay.
+Its script checksum also changes the control-plane pod template on script updates.
 `FUNCTIONS_BUILD_UPLOAD_URL_BASE` is
 `https://falcone-function-build-upload.internal:8444`;
 `FUNCTIONS_BUILD_UPLOAD_CA_FILE` points to the mounted public PEM. Falcone copies

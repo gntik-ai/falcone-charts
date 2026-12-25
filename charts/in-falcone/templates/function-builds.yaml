@@ -89,22 +89,5 @@ kind: ConfigMap
 metadata: {name: "{{ .Release.Name }}-function-build-upload", annotations: {argocd.argoproj.io/sync-wave: "2"}}
 data:
   relay.mjs: |
-    import {createServer} from 'node:https';
-    import {request} from 'node:http';
-    import {readFileSync} from 'node:fs';
-    createServer({key: readFileSync('/tls/tls.key'), cert: readFileSync('/tls/tls.crt')}, (req, res) => {
-      // Uploads only. Authentication and build ownership are checked by Falcone.
-      if (req.method !== 'POST' || !/^\/v1\/internal\/function-builds\/[A-Za-z0-9_-]+\/result$/.test(req.url)) {
-        res.writeHead(404); res.end(); return;
-      }
-      const upstream = request({hostname: '127.0.0.1', port: 8080, method: 'POST', path: req.url,
-        headers: {'content-type': req.headers['content-type'] || 'application/octet-stream',
-          ...(req.headers.authorization ? {authorization: req.headers.authorization} : {})}, timeout: 60000}, response => {
-        res.writeHead(response.statusCode); response.pipe(res);
-      });
-      upstream.on('timeout', () => upstream.destroy());
-      upstream.on('error', () => {if (!res.headersSent) res.writeHead(503); res.end();});
-      req.on('aborted', () => upstream.destroy());
-      req.pipe(upstream);
-    }).listen(8444, '0.0.0.0');
+{{ include "in-falcone.functionBuildUploadScript" . | indent 4 }}
 {{- end }}
