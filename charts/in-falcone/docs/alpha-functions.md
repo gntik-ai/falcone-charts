@@ -284,11 +284,14 @@ No Functions pool is added; this change is independent of charts issue #155.
 
 The administrator approved this non-production beta on 24 December 2026.
 The builder image is pinned to
-`ghcr.io/gntik-ai/falcone-function-builder@sha256:8031a652f4858b22f09c57fb59ff0659b101b8b95a127c2f57fa70bf903ed03b`.
+`ghcr.io/gntik-ai/falcone-function-builder@sha256:5c07938d6df33783db20cf72d786b4876c24c6f2701e1da36d5987390f855508`.
 Provenance, as given for this change: falcone-serverless commit
-[`969cd1f17a9a`](https://github.com/gntik-ai/falcone-serverless/commit/969cd1f17a9a).
-This builder also builds JavaScript and TypeScript (falcone-serverless #525 and
-#529), but JavaScript stays off in Falcone until falcone #2293. No other build
+[`38f9e23dbe12`](https://github.com/gntik-ai/falcone-serverless/commit/38f9e23dbe12).
+The "Beta function builder" workflow (run `51807003977`) published this image.
+This staging-only beta runs until 31 December 2026. The builder also builds Go
+(falcone-serverless #531); Go becomes available in Falcone with falcone #2324.
+Until then, nothing changes for users. This builder also builds JavaScript and
+TypeScript (falcone-serverless #525 and #529), but JavaScript stays off in Falcone until falcone #2293. No other build
 setting changes. Tags are refused.
 
 `global.functionBuilds` defaults to `enabled: false`, `builderImage: ""`,
@@ -326,14 +329,16 @@ follow companion falcone PR #2296 (`apps/control-plane/function-builds/job.mjs`)
 Deployment prerequisite: falcone PR #2304 (issue #2299) must be merged, and
 staging must already run it or receive it with the same sync. After merge, the
 administrator approves and delivers the falcone-staging sync; this change does
-not start a run. After sync, the administrator builds one Function from source
-in the staging console. Local render tests do not establish deployment success.
+not start a run. After sync, a named tester deploys a Python Function from source
+in the staging console and verifies that it still builds and runs. Local render
+tests do not establish deployment success.
 The TLS sidecar accepts only POST `/v1/internal/function-builds/<build-id>/result` and forwards to
 the local control plane, which authenticates the upload and checks build ownership. No Secret values are rendered by this feature.
 
 Rollback to the previous builder: revert the pull request, or pin
-`ghcr.io/gntik-ai/falcone-function-builder@sha256:adf14d5b202dcd15c079fa2cc0e2b690fd29ade8ae7518947aeeff507c0a5d84`
-(falcone-serverless main `2b760b3a`, PR #527). To turn source builds off instead,
+`ghcr.io/gntik-ai/falcone-function-builder@sha256:8031a652f4858b22f09c57fb59ff0659b101b8b95a127c2f57fa70bf903ed03b`
+(falcone-serverless commit `969cd1f17a9a`). Sync falcone-staging through Argo CD.
+To turn source builds off instead,
 set `global.functionBuilds.enabled=false`.
 
 ## Functions pools for named workspaces (beta, non-production)
