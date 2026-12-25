@@ -19,9 +19,9 @@ const named = (kind, name) => objects.find(o => o.kind === kind && o.metadata.na
 const deployment = role => named('Deployment', `falcone-bbx-alpha-workflow-${role}`);
 const pod = role => deployment(role).spec.template.spec;
 const wave = object => Number(object.metadata.annotations?.['argocd.argoproj.io/sync-wave'] ?? 0);
-const engineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:85303a8e70d1d8bafe6afe8cbda54926cc87c45dcadb6e63e2d8fa83015e5c58';
-const workerImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:6f16bd8a71b6c18e6a4f80ef9b7d9091397e2f8f7fabc26147a01b7faf2a19ae';
-const migration = named('Job', 'in-falcone-alpha-workflow-migrate-d68c5a93f3b5');
+const engineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:1fefafd141b6d029f1fa0b5a3880f702877590b7ab2728bbe24bd0ccde78f039';
+const workerImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:35ed6275b9549c374e15f89d9631e580de7e8aa52e9d4f068eb7ae96cb06bed7';
+const migration = named('Job', 'in-falcone-alpha-workflow-migrate-df048b7ba63e');
 const settings = JSON.parse(named('ConfigMap', 'in-falcone-alpha-workflow-settings').data['identity.json']);
 const executor = objects.find(o => o.kind === 'Deployment' && o.spec.template.spec.containers.some(c => c.name === 'control-plane-executor'));
 
@@ -30,8 +30,8 @@ test('beta upgrade creates a new migration Job before replacing engine and worke
   const job = upgraded.find(o => o.kind === 'Job' && o.metadata.name === migration.metadata.name);
   assert.ok(job);
   // A new name avoids patching the previous completed Job's immutable pod template.
-  assert.equal(upgraded.some(o => o.metadata.name === 'in-falcone-alpha-workflow-migrate-fe5a3d77cac5'), false);
-  assert.equal(job.metadata.name, 'in-falcone-alpha-workflow-migrate-d68c5a93f3b5');
+  assert.equal(upgraded.some(o => o.metadata.name === 'in-falcone-alpha-workflow-migrate-d68c5a93f3b5'), false);
+  assert.equal(job.metadata.name, 'in-falcone-alpha-workflow-migrate-df048b7ba63e');
   assert.equal(wave(job), 3);
   for (const c of [...job.spec.template.spec.initContainers, ...job.spec.template.spec.containers]) {
     assert.equal(c.image, engineImage);
@@ -59,6 +59,21 @@ test('beta images stay confined to workflow workloads and Functions scripts keep
   assert.ok(functionsScripts.length > 0, 'Functions Node script containers must be present');
   for (const {object, container} of functionsScripts) {
     assert.equal(container.image, previousEngineImage, `${object.metadata.name}: ${container.name}`);
+  }
+});
+
+test('the previous workflow digests remain only as the documented way back', () => {
+  const previous = [
+    'sha256:85303a8e70d1d8bafe6afe8cbda54926cc87c45dcadb6e63e2d8fa83015e5c58',
+    'sha256:6f16bd8a71b6c18e6a4f80ef9b7d9091397e2f8f7fabc26147a01b7faf2a19ae',
+  ];
+  const docs = readFileSync(resolve(umbrellaChart, 'docs/alpha-workflow.md'), 'utf8');
+  const rollback = docs.indexOf('Rollback must update');
+  assert.ok(rollback > 0);
+  for (const digest of previous) {
+    assert.equal(staging.text.includes(digest), false);
+    assert.equal(docs.split(digest).length, 2);
+    assert.ok(docs.indexOf(digest) > rollback);
   }
 });
 

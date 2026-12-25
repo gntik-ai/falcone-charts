@@ -8,7 +8,7 @@ import {once} from 'node:events';
 import {render, run, umbrellaChart} from './blackbox/fixtures/blackbox.mjs';
 
 const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
-const image = 'ghcr.io/gntik-ai/falcone-function-builder@sha256:adf14d5b202dcd15c079fa2cc0e2b690fd29ade8ae7518947aeeff507c0a5d84';
+const image = 'ghcr.io/gntik-ai/falcone-function-builder@sha256:8031a652f4858b22f09c57fb59ff0659b101b8b95a127c2f57fa70bf903ed03b';
 const enabled = ['--set', 'global.functionBuilds.enabled=true', '--set', `global.functionBuilds.builderImage=${image}`, '--set', 'global.functionBuilds.testers[0]=named-tester'];
 const off = render(umbrellaChart, [...args, '--set', 'global.functionBuilds.enabled=false']);
 const on = render(umbrellaChart, args);
@@ -77,6 +77,13 @@ test('tag images, production, non-staging, missing alpha and excessive concurren
     ['--set', 'global.alphaFunctions.enabled=false'], ['--set', 'global.alphaBootstrap.enabled=false'],
     ['--set', 'global.functionBuilds.maxConcurrent=3'],
   ]) assert.notEqual(run('helm', ['template', 'falcone-bbx', umbrellaChart, ...args, ...enabled, ...extra]).status, 0);
+});
+test('the previous builder digest remains only as the documented way back', () => {
+  const previous = 'sha256:adf14d5b202dcd15c079fa2cc0e2b690fd29ade8ae7518947aeeff507c0a5d84';
+  assert.equal(on.text.includes(previous), false);
+  const docs = readFileSync(resolve(umbrellaChart, 'docs/alpha-functions.md'), 'utf8');
+  assert.equal(docs.split(previous).length, 2);
+  assert.ok(docs.indexOf(previous) > docs.indexOf('Rollback to the previous builder'));
 });
 test('documentation explicitly limits the beta', () => {
   const docs = readFileSync(resolve(umbrellaChart, 'docs/alpha-functions.md'), 'utf8');
