@@ -353,6 +353,21 @@
             }
           }
         },
+        "functionsPoolsRetire": { "type": "boolean" },
+        "functionsPools": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "tenantId", "workspaceId"],
+            "properties": {
+              "name": {"type": "string", "pattern": "^[a-z]([a-z0-9-]{0,18}[a-z0-9])?$"},
+              "tenantId": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+              "workspaceId": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+            }
+          }
+        },
         "alphaWorkflow": {
           "type": "object",
           "additionalProperties": false,

@@ -25,4 +25,25 @@ spec:
         property: {{ $property }}
     {{- end }}
 {{- end }}
+{{- range $pool := include "in-falcone.functionsPools" . | fromJsonArray }}
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: alpha-functions-{{ $pool.record }}
+  namespace: {{ $.Release.Namespace }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  refreshInterval: {{ $.Values.eso.refreshInterval | default "1h" | quote }}
+  secretStoreRef: {name: openbao-backend, kind: ClusterSecretStore}
+  target:
+    name: {{ $pool.fetchSecret }}
+    creationPolicy: Orphan
+    deletionPolicy: Retain
+  data:
+    - secretKey: value
+      remoteRef:
+        key: alpha/functions/{{ $pool.record }}
+        property: value
+{{- end }}
 {{- end }}

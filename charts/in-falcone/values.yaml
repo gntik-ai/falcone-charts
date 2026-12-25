@@ -31,6 +31,11 @@ global:
       image-intake: urn:falcone-staging:native:image-intake
       image-assembler: urn:falcone-staging:native:image-assembler
       admission: urn:falcone-staging:native:admission
+  # Beta, non-production (falcone-staging): at most 4 entries {name, tenantId, workspaceId}, one
+  # Functions pool each, scoped to its own workspace. Needs alphaFunctions; refused in production.
+  functionsPools: []
+  # Set true for one sync after emptying the list, to disable the removed pools' fetch clients.
+  functionsPoolsRetire: false
   alphaWorkflow:
     idsConfigMap: in-falcone-alpha-proof-ids
   # Non-production alpha credentials and workflow identities; never enable in production.

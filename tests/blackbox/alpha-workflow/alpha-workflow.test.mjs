@@ -19,14 +19,51 @@ const named = (kind, name) => objects.find(o => o.kind === kind && o.metadata.na
 const deployment = role => named('Deployment', `falcone-bbx-alpha-workflow-${role}`);
 const pod = role => deployment(role).spec.template.spec;
 const wave = object => Number(object.metadata.annotations?.['argocd.argoproj.io/sync-wave'] ?? 0);
-const engineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:9e951e3fdb6f90ca2890f7ccdbd6297910639ee4c4969101964924f4e2a36a68';
-const workerImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:f035214c05eae8ec2d235f56374b46616a11d5996c0eab4ca773c2e070f664df';
-const migration = named('Job', 'in-falcone-alpha-workflow-migrate-fe5a3d77cac5');
+const engineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:85303a8e70d1d8bafe6afe8cbda54926cc87c45dcadb6e63e2d8fa83015e5c58';
+const workerImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:6f16bd8a71b6c18e6a4f80ef9b7d9091397e2f8f7fabc26147a01b7faf2a19ae';
+const migration = named('Job', 'in-falcone-alpha-workflow-migrate-d68c5a93f3b5');
 const settings = JSON.parse(named('ConfigMap', 'in-falcone-alpha-workflow-settings').data['identity.json']);
 const executor = objects.find(o => o.kind === 'Deployment' && o.spec.template.spec.containers.some(c => c.name === 'control-plane-executor'));
 
+test('beta upgrade creates a new migration Job before replacing engine and worker', () => {
+  const upgraded = render(umbrellaChart, [...args, '--is-upgrade']).objects;
+  const job = upgraded.find(o => o.kind === 'Job' && o.metadata.name === migration.metadata.name);
+  assert.ok(job);
+  // A new name avoids patching the previous completed Job's immutable pod template.
+  assert.equal(upgraded.some(o => o.metadata.name === 'in-falcone-alpha-workflow-migrate-fe5a3d77cac5'), false);
+  assert.equal(job.metadata.name, 'in-falcone-alpha-workflow-migrate-d68c5a93f3b5');
+  assert.equal(wave(job), 3);
+  for (const c of [...job.spec.template.spec.initContainers, ...job.spec.template.spec.containers]) {
+    assert.equal(c.image, engineImage);
+  }
+  for (const role of ['engine', 'worker']) {
+    const d = upgraded.find(o => o.kind === 'Deployment' && o.metadata.name === deployment(role).metadata.name);
+    assert.ok(wave(job) < wave(d));
+    assert.equal(d.spec.template.spec.containers.find(c => c.name === role).image, role === 'engine' ? engineImage : workerImage);
+  }
+});
+
+test('beta images stay confined to workflow workloads and Functions scripts keep their pin', () => {
+  const previousEngineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:9e951e3fdb6f90ca2890f7ccdbd6297910639ee4c4969101964924f4e2a36a68';
+  const containers = allContainers(objects);
+  for (const {object, container} of containers) {
+    const context = `${object.kind}/${object.metadata.name}: ${container.name}`;
+    if (container.image === engineImage) {
+      assert.ok([migration, deployment('engine'), deployment('worker')].includes(object), context);
+    }
+    if (container.image === workerImage) assert.equal(object, deployment('worker'), context);
+  }
+  const functionsScripts = containers.filter(({object, container}) =>
+    object.metadata.name.includes('alpha-functions')
+    && container.command?.[0] === 'node');
+  assert.ok(functionsScripts.length > 0, 'Functions Node script containers must be present');
+  for (const {object, container} of functionsScripts) {
+    assert.equal(container.image, previousEngineImage, `${object.metadata.name}: ${container.name}`);
+  }
+});
+
 test('alpha workloads use only the recorded digests, no hooks, HTTP readiness and migration first', () => {
-  const refs = allContainers(objects).filter(({container}) => container.image?.includes('/falcone-workflow-alpha-'));
+  const refs = allContainers([migration, deployment('engine'), deployment('worker')]);
   assert.ok(refs.length >= 7);
   for (const {container} of refs) assert.ok([engineImage, workerImage].includes(container.image), container.image);
   for (const o of [migration, deployment('engine'), deployment('worker')]) {
@@ -198,6 +235,8 @@ test('scope initialization waits for #2219 ids.json and renders exact engine and
     assert.equal(waits, 1);
     assert.deepEqual(output[role === 'engine' ? 'workerScope' : 'scope'], proofScope(ids));
     if (role === 'engine') {
+      assert.equal(Object.hasOwn(output, 'hostedWorkerIdentity'), false);
+      assert.deepEqual(Object.keys(output).sort(), ['facadeIdentity', 'invokeRouteSecret', 'workerIdentity', 'workerScope']);
       assert.deepEqual(output.facadeIdentity, {...settings.facadeIdentity, verificationKey: 'public-only'});
       assert.equal(Object.hasOwn(output.workerIdentity, 'actorSubject'), false);
     } else assert.equal(output.serviceCredentialTrust.audience, 'realm-audience');
