@@ -1,5 +1,5 @@
 // Worker configuration of a named-workspace pool. It reuses the alpha pool's script, which stays
-// unchanged, and differs only in its pool id and in starting with no component: a named pool's
+// unchanged, and differs in its pool id, language profiles and in starting with no component: a named pool's
 // components arrive only through its own workspace-scoped fetch credential.
 import { realpathSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -7,6 +7,8 @@ import { pathToFileURL } from 'node:url';
 import { artifactDigest, configuration } from '../alpha-functions/configure.mjs';
 
 const alphaPool = 'pool_id = "falcone-staging-python-alpha"';
+const alphaProfiles = 'interactive_profiles = ["python@0.25.1"]';
+const poolProfiles = ['python@0.25.1', 'javascript@1.41.0', 'go@0.44.0', 'java@0.14.1', 'dotnet@0.8.0-preview00011'];
 
 export function poolConfiguration(ids, settings, publicPem) {
   // RegExp.test would accept a missing value as the text "undefined".
@@ -17,7 +19,9 @@ export function poolConfiguration(ids, settings, publicPem) {
   // The placeholder satisfies the alpha script's proof binding and is dropped from the result.
   const { worker, root } = configuration({ ...ids, functions: [{ functionId: 'none', artifactDigest }] }, settings, publicPem);
   if (!worker.includes(alphaPool)) throw new Error('pool id not found');
-  return { worker: worker.replace(alphaPool, `pool_id = ${JSON.stringify(ids.pool.profile)}`), components: [], root };
+  if (!worker.includes(alphaProfiles)) throw new Error('interactive profiles not found');
+  return { worker: worker.replace(alphaPool, `pool_id = ${JSON.stringify(ids.pool.profile)}`)
+    .replace(alphaProfiles, `interactive_profiles = ${JSON.stringify(poolProfiles)}`), components: [], root };
 }
 
 export async function configure() {

@@ -350,6 +350,9 @@ workspace or the same name, and for more than four entries. `name` is lower case
 characters; both ids match `^[A-Za-z0-9_-]{1,128}$`. The tenant and workspace must already exist,
 and must not be in the `alpha-proofs` tenant, whose identities belong to the alpha pool.
 
+Named pools admit `python@0.25.1`, `javascript@1.41.0` (also TypeScript), `go@0.44.0`,
+`java@0.14.1` and `dotnet@0.8.0-preview00011`; the alpha pool stays on Python only.
+
 Each entry renders, on the model of the alpha pool and with the same images and sidecars, its own
 `<release>-alpha-functions-pool-<name>` Deployment, Service, ServiceAccount, NetworkPolicy and
 artifact volume, an ids ConfigMap `in-falcone-alpha-functions-pool-<name>-ids`, and its own fetch
