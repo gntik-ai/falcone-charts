@@ -8,7 +8,7 @@ global:
     argoApplication: falcone-staging
   functionBuilds:
     enabled: true
-    builderImage: ghcr.io/gntik-ai/falcone-function-builder@sha256:5c07938d6df33783db20cf72d786b4876c24c6f2701e1da36d5987390f855508
+    builderImage: ghcr.io/gntik-ai/falcone-function-builder@sha256:69f58d3ac668f552f3ca511f24005bacc29448cd668de81bd68b25e3d3f93fe4
     testers:
       - superadmin
       - falcone-tester
