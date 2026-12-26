@@ -7,6 +7,7 @@ local responses = {}
 local last_response
 local reply_status = 200
 local reply_body = "keys"
+local last_reason
 local fail_fetch = false
 
 ngx = {
@@ -17,6 +18,7 @@ ngx = {
 }
 package.preload["apisix.core"] = function()
     return {
+        log = {warn = function(reason) last_reason = reason end},
         request = {header = function(ctx) return ctx.authorization end},
         schema = {check = function() return true end},
     }
@@ -138,6 +140,48 @@ assert(call(header, wrong_audience) == 401, "enforcement off must preserve platf
 local platform_array_audience = claims(platform)
 platform_array_audience.aud = {"other", "api"}
 assert(call(header, platform_array_audience) == nil, "platform array audience rule is unchanged")
+
+-- Both configured bases use the same realm, audience and JWKS rules.
+for _, base in ipairs({conf.issuer_base_url, conf.jwks_base_url}) do
+    reset()
+    for _, realm in ipairs({conf.platform_realm, "tenant-a"}) do
+        local payload = claims(base .. "/realms/" .. realm)
+        local audience = realm == conf.platform_realm and conf.audience or conf.tenant_audience
+        payload.aud = audience
+        assert(call(header, payload) == nil, "each trusted base must accept each realm")
+        payload.aud = {"other", audience}
+        assert(call(header, payload) == nil)
+        payload.aud = "other"
+        assert(call(header, payload) == 401 and last_reason == "audience")
+        payload.aud = nil
+        assert(call(header, payload) == 401 and last_reason == "audience")
+        conf.enforce_tenant_audience = false
+        if realm == conf.platform_realm then
+            assert(call(header, payload) == 401 and last_reason == "audience")
+        else
+            assert(call(header, payload) == nil)
+        end
+        conf.enforce_tenant_audience = true
+        payload.aud = audience
+        payload.exp = now
+        assert(call(header, payload) == 401 and last_reason == "expired")
+        payload.exp, payload.nbf = now + 60, now + 1
+        assert(call(header, payload) == 401 and last_reason == "expired")
+        payload.nbf = nil
+        assert(call(header, payload, "bad") == 401 and last_reason == "signature")
+    end
+    assert(fetches == 2, "both issuer bases must fetch only from the configured JWKS base")
+    assert(last_response == conf.jwks_base_url .. "/realms/tenant-a/protocol/openid-connect/certs")
+    for _, issuer in ipairs({base .. ".evil/realms/x", base .. "/realms/", base .. "/realms/a/b",
+        base .. "/realms/a?b", base .. "/realms/a%2Fb", "https://other/realms/x"}) do
+        assert(call(header, claims(issuer)) == 401 and last_reason == "issuer")
+    end
+    assert(fetches == 2, "invalid issuers must not fetch keys")
+    assert(plugin.rewrite(conf, {}) == 401 and last_reason == "format")
+    reset()
+    fail_fetch = true
+    assert(call(header, claims(base .. "/realms/tenant-a")) == 401 and last_reason == "keys")
+end
 
 reset()
 assert(call({alg = "RS256", kid = "unknown"}, claims(tenant)) == 401)
