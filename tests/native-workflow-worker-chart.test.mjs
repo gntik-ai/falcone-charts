@@ -291,7 +291,7 @@ test('lifecycle order: credentials and role are provisioned before workload read
   }
 });
 
-// Needs psql and a server named by PG* variables; creates and drops its own database and role.
+// Needs psql and a server named by PG* variables; creates and drops its own databases and roles.
 const postgres = spawnSync('psql', ['-tAc', 'SELECT 1'], { encoding: 'utf8' }).status === 0;
 test('the role reads the worker tables, connects to workspace databases and can do nothing else', { skip: !postgres && 'psql or a PostgreSQL server is unavailable' }, () => {
   const suffix = `${process.pid}`;
@@ -300,6 +300,8 @@ test('the role reads the worker tables, connects to workspace databases and can 
   const sql = (statement, db = database, extra = {}) => psql(['-d', db, '-v', 'ON_ERROR_STOP=1', '-tAc', statement], extra);
   const ok = result => { assert.equal(result.status, 0, result.stderr); return result.stdout.trim(); };
   const hadRole = ok(sql("SELECT count(*) FROM pg_roles WHERE rolname='falcone_native_worker'", 'postgres')) !== '0';
+  const dataRoles = ['falcone_service', 'falcone_anon'];
+  const createdDataRoles = dataRoles.filter(role => ok(sql(`SELECT count(*) FROM pg_roles WHERE rolname='${role}'`, 'postgres')) === '0');
   const tables = ['flow_native_runs', 'flow_execution_credentials', 'workspace_llm_providers', 'workspace_llm_connections', 'workspace_llm_connection_models',
     'workspace_llm_ledger_settings', 'workspace_llm_budgets', 'workspace_llm_price_lists', 'workspace_llm_prices', 'unrelated'];
   try {
@@ -309,6 +311,8 @@ test('the role reads the worker tables, connects to workspace databases and can 
     ok(sql('CREATE TABLE workspace_databases (database_name text)'));
     ok(sql(`CREATE DATABASE ${workspaceDatabase}`, 'postgres'));
     ok(sql(`REVOKE CONNECT ON DATABASE ${workspaceDatabase} FROM PUBLIC`, 'postgres'));
+    ok(psql(['-q', '-v', 'ON_ERROR_STOP=1', '-v', 'executor_role=' + ok(sql('SELECT current_user')),
+      '-f', resolve(umbrellaChart, 'files/workspace-data-roles.sql')], { PGDATABASE: database }));
     const apply = () => ok(psql(['-q', '-v', 'ON_ERROR_STOP=1', '-f', resolve(umbrellaChart, 'files/native-workflow-worker/role.sql')],
       { PGDATABASE: database, NATIVE_WORKER_DB_PASSWORD: password }));
     apply();
@@ -327,5 +331,6 @@ test('the role reads the worker tables, connects to workspace databases and can 
     sql(`DROP DATABASE IF EXISTS ${workspaceDatabase} WITH (FORCE)`, 'postgres');
     sql(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`, 'postgres');
     if (!hadRole) sql('DROP ROLE IF EXISTS falcone_native_worker', 'postgres');
+    for (const role of createdDataRoles) sql(`DROP ROLE IF EXISTS ${role}`, 'postgres');
   }
 });

@@ -32,7 +32,8 @@ DECLARE
   r text;
 BEGIN
   FOREACH r IN ARRAY ARRAY['falcone_service', 'falcone_anon'] LOOP
-    IF EXISTS (SELECT FROM pg_roles WHERE rolname = r) THEN
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname = r)
+       AND EXISTS (SELECT FROM pg_roles WHERE rolname = 'falcone') THEN
       EXECUTE format(
         'ALTER DEFAULT PRIVILEGES FOR ROLE falcone IN SCHEMA public
          REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLES FROM %I', r
