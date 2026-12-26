@@ -53,6 +53,12 @@ for (const [profile, overlay] of [
     const mongo = routeById(table, '2006')
     assert.deepEqual(bearer.plugins, mongo.plugins, 'Postgres must use the same verifier and hardening as Mongo')
     assert.deepEqual(bearer.upstream, mongo.upstream)
+    const createTable = routeById(table, '2005-tables')
+    assert.deepEqual(createTable.plugins, bearer.plugins)
+    assert.deepEqual(createTable.upstream, bearer.upstream)
+    const createPath = '/v1/postgres/databases/database-example/schemas/public/tables'
+    assert.equal(selectRoute(table, 'POST', createPath)?.id, '2005-tables')
+    assert.equal(selectRoute(table, 'POST', createPath, { apikey: 'flc_test_only' })?.id, '2005-key')
     assert.equal(bearer.plugins['openid-connect'], undefined)
     assert.equal(bearer.plugins['issuer-jwks-auth'].enforce_tenant_audience, profile !== 'staging')
     assert.equal(bearer.plugins['issuer-jwks-auth'].issuer_base_url, issuerBases[profile])
