@@ -1,5 +1,5 @@
 -- Route-local bearer verifier. The token selects only a realm under the
--- configured Keycloak base; it never selects the JWKS host.
+-- configured Keycloak bases; it never selects the JWKS host.
 local core = require("apisix.core")
 local cjson = require("cjson.safe")
 local http = require("resty.http")
@@ -188,6 +188,24 @@ local function allowed_audience(aud, expected)
     return false
 end
 
+local function issuer_realm(conf, issuer)
+    if type(issuer) ~= "string" then return nil end
+    for _, base in ipairs({conf.issuer_base_url, conf.jwks_base_url}) do
+        local prefix = base .. "/realms/"
+        if issuer:sub(1, #prefix) == prefix then
+            local realm = issuer:sub(#prefix + 1)
+            if #realm > 0 and #realm <= 128 and realm:match("^[A-Za-z0-9_-]+$") then
+                return realm
+            end
+        end
+    end
+end
+
+local function reject(reason)
+    core.log.warn(reason)
+    return 401, {message = "Unauthorized"}
+end
+
 function plugin.check_schema(conf)
     return core.schema.check(plugin.schema, conf)
 end
@@ -195,29 +213,29 @@ end
 function plugin.rewrite(conf, ctx)
     local authorization = core.request.header(ctx, "Authorization")
     local token = type(authorization) == "string" and authorization:match("^Bearer ([A-Za-z0-9_.-]+)$")
-    if not token or #token > 16384 then return 401, {message = "Unauthorized"} end
+    if not token or #token > 16384 then return reject("format") end
     local header, payload = token:match("^([^.]+)%.([^.]+)%.[^.]+$")
     header = header and cjson.decode(b64url(header) or "")
     payload = payload and cjson.decode(b64url(payload) or "")
     if type(header) ~= "table" or type(payload) ~= "table"
         or not ({RS256 = true, RS384 = true, RS512 = true})[header.alg]
         or type(header.kid) ~= "string" or #header.kid > 256 then
-        return 401, {message = "Unauthorized"}
+        return reject("format")
     end
-    local prefix = conf.issuer_base_url .. "/realms/"
-    local realm = type(payload.iss) == "string" and payload.iss:sub(1, #prefix) == prefix
-        and payload.iss:sub(#prefix + 1) or nil
-    if not realm or #realm == 0 or #realm > 128 or not realm:match("^[A-Za-z0-9_-]+$")
-        or type(payload.exp) ~= "number" or payload.exp <= ngx.time()
-        or (payload.nbf ~= nil and (type(payload.nbf) ~= "number" or payload.nbf > ngx.time()))
-        or (realm == conf.platform_realm and not allowed_audience(payload.aud, conf.audience))
+    local realm = issuer_realm(conf, payload.iss)
+    if not realm then return reject("issuer") end
+    if type(payload.exp) ~= "number" or payload.exp <= ngx.time()
+        or (payload.nbf ~= nil and (type(payload.nbf) ~= "number" or payload.nbf > ngx.time())) then
+        return reject("expired")
+    end
+    if (realm == conf.platform_realm and not allowed_audience(payload.aud, conf.audience))
         or (realm ~= conf.platform_realm and conf.enforce_tenant_audience
             and (type(conf.tenant_audience) ~= "string" or not conf.tenant_audience:match("%S")
                 or not allowed_audience(payload.aud, conf.tenant_audience))) then
-        return 401, {message = "Unauthorized"}
+        return reject("audience")
     end
     local keys = get_keys(conf, realm)
-    if not keys then return 401, {message = "Unauthorized"} end
+    if not keys then return reject("keys") end
     for _, key in ipairs(keys) do
         if key.kty == "RSA" and key.kid == header.kid
             and (key.use == nil or key.use == "sig")
@@ -229,7 +247,7 @@ function plugin.rewrite(conf, ctx)
             end
         end
     end
-    return 401, {message = "Unauthorized"}
+    return reject("signature")
 end
 
 return plugin

@@ -26,7 +26,8 @@ import { withPriorFlowExecutionToken } from './blackbox/fixtures/flow-execution-
 // #1118: check and subtract only the reviewed APISIX access-log addition.
 // #976: check and subtract only the reviewed execution-token delivery addition.
 // #1089: check and subtract only the reviewed secret inventory gateway addition.
-const priorBaseline = '6885495190ba108022ab5121bf9da9644fcf474af0daf8e2b43ab4a3fbe1bd38'
+// #182: include the dual-base issuer verifier and bounded refusal logging.
+const priorBaseline = '9adf7a2b3de02cb1ba2ef20f101efd2f2be6e6afcd2096493b465e09068e4cfc'
 const additions = [
   'ConfigMap/falcone-bbx-in-falcone-flow-audit-grants',
   'Job/falcone-bbx-in-falcone-flow-audit-grants',
