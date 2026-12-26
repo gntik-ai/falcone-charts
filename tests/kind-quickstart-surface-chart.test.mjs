@@ -97,7 +97,9 @@ test('all profiles receive verifier checksums and shared references without an o
     for (const component of ['control-plane', 'control-plane-executor']) {
       assert.match(deployment(objects, component).spec.template.metadata.annotations?.['in-falcone.io/issuer-config-checksum'], /^[a-f0-9]{64}$/, profile)
     }
-    assert.equal(deployment(objects, 'apisix').spec.template.metadata.annotations, undefined, profile)
+    // Without an optional issuer the gateway carries only its mounted-files checksum.
+    assert.deepEqual(Object.keys(deployment(objects, 'apisix').spec.template.metadata.annotations ?? {}),
+      ['in-falcone.io/gateway-files-checksum'], profile)
     assert.ok(container(objects, 'control-plane').env.find(e => e.name === 'KEYCLOAK_ISSUER').valueFrom, profile)
   }
 })
