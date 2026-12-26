@@ -27,7 +27,8 @@ import { withPriorFlowExecutionToken } from './blackbox/fixtures/flow-execution-
 // #976: check and subtract only the reviewed execution-token delivery addition.
 // #1089: check and subtract only the reviewed secret inventory gateway addition.
 // #182: include the dual-base issuer verifier and bounded refusal logging.
-const priorBaseline = '9adf7a2b3de02cb1ba2ef20f101efd2f2be6e6afcd2096493b465e09068e4cfc'
+// #183: include bootstrap routes with empty labels omitted.
+const priorBaseline = '0dd9122fc56bf39827a9b75bdb2ce4de64c2247efc4288365953dfa85fc50308'
 const additions = [
   'ConfigMap/falcone-bbx-in-falcone-flow-audit-grants',
   'Job/falcone-bbx-in-falcone-flow-audit-grants',

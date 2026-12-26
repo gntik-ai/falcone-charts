@@ -151,7 +151,14 @@ data:
 {{- $validationProfile := (index $.Values.gatewayPolicy.requestValidation.profiles $validationProfileName | default (dict)) -}}
 {{- if .methods }}{{- $_ := set $routeBody "methods" .methods -}}{{- end }}
 {{- if .enableWebsocket }}{{- $_ := set $routeBody "enable_websocket" true -}}{{- end }}
-{{- if .labels }}{{- $_ := set $routeBody "labels" .labels -}}{{- end }}
+{{- /* APISIX rejects empty label strings; retain all other label values. */ -}}
+{{- $labels := dict -}}
+{{- range $key, $value := .labels -}}
+{{- if not (and (kindIs "string" $value) (eq $value "")) -}}
+{{- $_ := set $labels $key $value -}}
+{{- end -}}
+{{- end -}}
+{{- if $labels }}{{- $_ := set $routeBody "labels" $labels -}}{{- end }}
 {{- if .vars }}{{- $_ := set $routeBody "vars" .vars -}}{{- end }}
 {{- if $qosProfileName }}
 {{- $_ := set (index $routeBody "upstream") "retries" ($retryProfile.retries | default 0) -}}

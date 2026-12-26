@@ -3,7 +3,7 @@ import { sha256 } from './blackbox.mjs'
 
 // falcone-charts#22: subtract only the exact reviewed default-route additions.
 // The payload fingerprint includes all routes and whitespace from the existing template.
-const routeDigest = 'f60e760f0fa7c6bfb06cb0265bbcc51cb982df6d0c4292c84b41c319b52be438'
+const routeDigest = '3d2d3a7104b743525ec6a63ceb2e77c557ce4a9d5d6becc564f92b1ac55ecc2f'
 const volume = { name: 'standalone-config', configMap: { name: 'falcone-apisix-standalone', defaultMode: 420 } }
 const mount = { name: 'standalone-config', mountPath: '/usr/local/apisix/conf/apisix.yaml', subPath: 'apisix.yaml' }
 
