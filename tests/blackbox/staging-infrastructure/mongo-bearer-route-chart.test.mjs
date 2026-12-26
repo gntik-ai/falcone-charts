@@ -258,6 +258,7 @@ test('staging standalone, bootstrap and executor use every configured verifier s
   const verifier = route.plugins['issuer-jwks-auth']
   assert.deepEqual(standalone.routes.find((entry) => String(entry.id) === '2006').plugins['issuer-jwks-auth'], verifier)
   assert.deepEqual(standalone.routes.find((entry) => String(entry.id) === '2005-data').plugins['issuer-jwks-auth'], verifier)
+  assert.deepEqual(standalone.routes.find((entry) => String(entry.id) === '2005-tables').plugins['issuer-jwks-auth'], verifier)
   assert.deepEqual(verifier, {
     issuer_base_url: 'https://iam.example.test/auth', jwks_base_url: 'http://keycloak.internal:8080',
     platform_realm: 'custom-platform', audience: 'custom-api', tenant_audience: 'custom-data-api',
@@ -275,7 +276,7 @@ test('staging standalone, bootstrap and executor use every configured verifier s
   assert.equal(policyVerifier.jwksBaseUrl, verifier.jwks_base_url)
 
   const canonical = yamlDocuments(readFileSync(resolve(umbrellaChart, 'files/apisix/standalone/apisix.yaml'), 'utf8'))[0]
-  const withoutBearerRoute = (routes) => withoutRealtimeStreams(routes).filter((entry) => !['2006', '2005-data'].includes(String(entry.id)))
+  const withoutBearerRoute = (routes) => withoutRealtimeStreams(routes).filter((entry) => !['2006', '2005-data', '2005-tables'].includes(String(entry.id)))
   assert.deepEqual(withoutBearerRoute(standalone.routes), withoutBearerRoute(canonical.routes.map((entry) =>
     JSON.parse(JSON.stringify(entry).replaceAll('.falcone.svc.cluster.local', '.falcone-bbx.svc.cluster.local')))))
 })
