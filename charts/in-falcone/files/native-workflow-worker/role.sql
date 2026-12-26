@@ -21,8 +21,7 @@ SELECT format('GRANT USAGE ON SEQUENCE %s TO falcone_native_worker',
  WHERE pg_get_serial_sequence('public.workspace_llm_usage', 'usage_id') IS NOT NULL\gexec
 
 -- db.query runs as falcone_service (SET LOCAL ROLE), as it does for the platform credential.
-SELECT 'GRANT falcone_service TO falcone_native_worker'
- WHERE EXISTS (SELECT FROM pg_roles WHERE rolname = 'falcone_service')\gexec
+GRANT falcone_service TO falcone_native_worker;
 
 -- Falcone revokes PUBLIC CONNECT on every workspace database, and creates databases at any time.
 -- Grant CONNECT when a database is registered. A failed grant never blocks provisioning.

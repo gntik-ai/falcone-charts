@@ -80,6 +80,11 @@ with the worker off, then enable it with an upgrade.
 
 ## Database role
 
+The workspace-data-roles Job (Argo wave 3) creates `falcone_service` and
+`falcone_anon`, grants the executor login membership of both, and applies the
+control-plane grant revocations from migrations 007 and 008. It also runs on
+staging when the native worker is off.
+
 The ordinary Job `in-falcone-native-workflow-worker-role-<hash>-<revision>`
 (Argo wave 4) waits for the control plane and executor to create the tables, then
 applies `files/native-workflow-worker/role.sql` as the PostgreSQL administrator.
@@ -97,7 +102,7 @@ The script is idempotent and sets the password from the Secret on each run.
 ## Sync, readiness and verification
 
 The administrator syncs falcone-staging after the change that enables it. Argo
-order: seed (wave 1), ExternalSecrets, settings and network policy (2), role Job
+order: seed (wave 1), ExternalSecrets, settings and network policy (2), workspace-data-roles Job (3), native role Job
 (4), engine and worker Deployments (6). Then:
 
 1. The role Job is complete and the three ExternalSecrets are `Ready`.
