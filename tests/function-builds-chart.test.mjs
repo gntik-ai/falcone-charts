@@ -9,7 +9,7 @@ import {createHash} from 'node:crypto';
 import {render, run, umbrellaChart} from './blackbox/fixtures/blackbox.mjs';
 
 const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
-const image = 'ghcr.io/gntik-ai/falcone-function-builder@sha256:5c07938d6df33783db20cf72d786b4876c24c6f2701e1da36d5987390f855508';
+const image = 'ghcr.io/gntik-ai/falcone-function-builder@sha256:69f58d3ac668f552f3ca511f24005bacc29448cd668de81bd68b25e3d3f93fe4';
 const enabled = ['--set', 'global.functionBuilds.enabled=true', '--set', `global.functionBuilds.builderImage=${image}`, '--set', 'global.functionBuilds.testers[0]=named-tester'];
 const off = render(umbrellaChart, [...args, '--set', 'global.functionBuilds.enabled=false']);
 const on = render(umbrellaChart, args);
@@ -83,7 +83,7 @@ test('tag images, production, non-staging, missing alpha and excessive concurren
   ]) assert.notEqual(run('helm', ['template', 'falcone-bbx', umbrellaChart, ...args, ...enabled, ...extra]).status, 0);
 });
 test('the previous builder digest remains only as the documented way back', () => {
-  const previous = 'sha256:8031a652f4858b22f09c57fb59ff0659b101b8b95a127c2f57fa70bf903ed03b';
+  const previous = 'sha256:5c07938d6df33783db20cf72d786b4876c24c6f2701e1da36d5987390f855508';
   assert.equal(on.text.includes(previous), false);
   const docs = readFileSync(resolve(umbrellaChart, 'docs/alpha-functions.md'), 'utf8');
   assert.equal(docs.split(previous).length, 2);
