@@ -18,3 +18,16 @@
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- /* The gateway mounts its files with subPath, which a running pod never sees
+      updated. Hash the data of the ConfigMaps as rendered, so that any change to
+      them, from the chart files or from values, replaces the gateway pods. */ -}}
+{{- with index $.Subcharts "apisix" -}}
+{{- $gatewayFiles := list -}}
+{{- range $name := list "apisix-standalone-routes.yaml" "apisix-issuer-jwks-plugin.yaml" "apisix-config-file.yaml" -}}
+{{- $configMap := include (printf "in-falcone/templates/%s" $name) $ | fromYaml -}}
+{{- $gatewayFiles = append $gatewayFiles ($configMap.data | default dict) -}}
+{{- end -}}
+{{- $annotations := deepCopy (.Values.podAnnotations | default dict) -}}
+{{- $_ := set $annotations "in-falcone.io/gateway-files-checksum" (sha256sum (toJson $gatewayFiles)) -}}
+{{- $_ := set .Values "podAnnotations" $annotations -}}
+{{- end -}}

@@ -1,4 +1,5 @@
 import { withPriorApisixStandaloneDefault } from './blackbox/fixtures/apisix-standalone-default-snapshot.mjs'
+import { withPriorGatewayFilesChecksum } from './blackbox/fixtures/apisix-gateway-files-checksum-snapshot.mjs'
 import { withPriorBaselineAlerts } from './blackbox/fixtures/baseline-alerts-snapshot.mjs'
 import { withPriorConsolePublication } from './blackbox/fixtures/console-publication-snapshot.mjs'
 import { withPriorJwtPolicy } from './blackbox/fixtures/jwt-policy-snapshot.mjs'
@@ -83,9 +84,9 @@ test('default render adds exactly the reviewed flow-audit objects and bundled ru
   if (Object.keys(priorObservability.spec.template.metadata.annotations).length === 0) {
     delete priorObservability.spec.template.metadata.annotations
   }
-  assert.equal(sha256(JSON.stringify(canonical(withPriorApisixStandaloneDefault(withPriorIdentityRule(withPriorTemporalWeb(withPriorKafkaNetworkPolicy(withPriorInvitationHmac(withPriorScrapeLimits(withPriorApisixAccessLog(withPriorFlowExecutionToken(withPriorRealtimeSse(withPriorSecretInventory(withPriorConsolePublication(withPriorJwtPolicy(priorObjects))))))))))))))), priorBaseline)
+  assert.equal(sha256(JSON.stringify(canonical(withPriorApisixStandaloneDefault(withPriorIdentityRule(withPriorTemporalWeb(withPriorKafkaNetworkPolicy(withPriorInvitationHmac(withPriorScrapeLimits(withPriorApisixAccessLog(withPriorFlowExecutionToken(withPriorRealtimeSse(withPriorSecretInventory(withPriorConsolePublication(withPriorJwtPolicy(withPriorGatewayFilesChecksum(priorObjects)))))))))))))))), priorBaseline)
   const expected = readFileSync(resolve(repoRoot, 'tests/blackbox/fixtures/umbrella-default-render.sha256'), 'utf8').trim()
-  assert.equal(sha256(JSON.stringify(canonical(withPriorApisixStandaloneDefault(withPriorIdentityRule(withPriorTemporalWeb(withPriorKafkaNetworkPolicy(withPriorInvitationHmac(withPriorScrapeLimits(withPriorApisixAccessLog(withPriorFlowExecutionToken(withPriorRealtimeSse(withPriorSecretInventory(withPriorConsolePublication(withPriorBaselineAlerts(withPriorJwtPolicy(objects)))))))))))))))), expected)
+  assert.equal(sha256(JSON.stringify(canonical(withPriorApisixStandaloneDefault(withPriorIdentityRule(withPriorTemporalWeb(withPriorKafkaNetworkPolicy(withPriorInvitationHmac(withPriorScrapeLimits(withPriorApisixAccessLog(withPriorFlowExecutionToken(withPriorRealtimeSse(withPriorSecretInventory(withPriorConsolePublication(withPriorBaselineAlerts(withPriorJwtPolicy(withPriorGatewayFilesChecksum(objects))))))))))))))))), expected)
 
   const topic = added.find((object) => object.metadata.name.endsWith('-flow-audit-topic'))
   assert.equal(topic.spec.template.spec.containers[0].env.find((entry) => entry.name === 'FLOW_AUDIT_TOPIC').value,
