@@ -207,3 +207,8 @@ Sandbox validation does not run suites requiring Docker, user namespaces or
 unavailable old Git history, including the credential-runtime image checks.
 GitHub checks run those suites. The administrator's database compatibility proof
 above is separate from the local chart/render tests.
+
+On SIGTERM the TLS terminator stops accepting connections and lets active requests finish
+for at most five seconds, then exits successfully. Idle connections do not delay shutdown.
+Credential refresh exits successfully immediately. Terminator changes roll the engine pod
+through its pod template checksum.

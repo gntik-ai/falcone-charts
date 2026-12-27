@@ -38,5 +38,7 @@ export async function refresh({ once = () => acquire({ write: async (path, value
     await wait(delay);
   }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  process.once('SIGTERM', () => process.exit(0));
   (process.argv.includes('--refresh') ? refresh() : acquire()).catch(() => { console.error('alpha fetch token acquisition refused'); process.exitCode = 1; });
+}

@@ -33,4 +33,7 @@ export async function refresh({ once = refreshOnce, wait = sleep } = {}) {
     await wait(delay);
   }
 }
-if (process.argv[1]?.endsWith('/refresh.mjs')) refresh();
+if (process.argv[1]?.endsWith('/refresh.mjs')) {
+  process.once('SIGTERM', () => process.exit(0));
+  refresh();
+}

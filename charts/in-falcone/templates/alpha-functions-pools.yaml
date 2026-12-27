@@ -258,7 +258,7 @@ spec:
           ports: [{name: execute, containerPort: 8080}, {name: probes, containerPort: 8081}]
           securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
           # Prepared components persist in cache; pod storage limits must cover all disk emptyDirs plus layers and logs.
-          resources: {requests: {cpu: 250m, memory: 1Gi, ephemeral-storage: 1Gi}, limits: {cpu: "2", memory: 1Gi, ephemeral-storage: 5Gi}}
+          resources: {requests: {cpu: 250m, memory: 1Gi, ephemeral-storage: 1Gi}, limits: {cpu: "2", memory: 3Gi, ephemeral-storage: 5Gi}}
           startupProbe:
             httpGet: {path: /startupz, port: probes}
             timeoutSeconds: 5

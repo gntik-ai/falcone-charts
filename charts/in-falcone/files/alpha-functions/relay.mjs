@@ -82,5 +82,12 @@ export function serve() {
   return server.listen(8443, '127.0.0.1');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-  try { serve(); } catch { console.error('alpha TLS relay refused'); process.exitCode = 1; }
+  try {
+    const server = serve();
+    process.once('SIGTERM', () => {
+      const deadline = setTimeout(() => process.exit(0), 5000);
+      server.close(() => { clearTimeout(deadline); process.exit(0); });
+      server.closeIdleConnections();
+    });
+  } catch { console.error('alpha TLS relay refused'); process.exitCode = 1; }
 }

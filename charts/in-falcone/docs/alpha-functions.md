@@ -415,9 +415,14 @@ in the existing native alpha allow list (`allowList` of the alpha proof ids Conf
 Functions whose active revision came from a succeeded source build.
 
 Requests per pool (worker 250m CPU and 1Gi, plus the relay, token and sync sidecars): 500m CPU and
-1120Mi memory, limits unchanged from the alpha pool. Four pools total 2 CPU and 4480Mi. The
+1120Mi memory, worker memory limit 3Gi (four calls of at most 512 MiB plus one preparation). Four pools total 2 CPU and 4480Mi. The
 registration Job requests 50m CPU and 128Mi while it runs.
 
 Rollback: set `global.functionsPools` to `[]` and `global.functionsPoolsRetire` to `true` for one
 full sync (see Removal). Without the flag the pools' clients stay enabled. Registry rows and secrets
 are retained.
+
+Named workspace pools run four calls concurrently; the alpha pool remains at one.
+On SIGTERM the TLS relay stops accepting connections and drains active requests for at most
+five seconds before exiting successfully. Token refresh and component sync exit successfully
+at once; an interrupted initial component fetch still fails.
