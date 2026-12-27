@@ -51,7 +51,8 @@ test('native pool pins worker 0.2.2, Python and the public component, with no re
   assert.deepEqual(worker.securityContext.capabilities.drop, ['ALL']);
   assert.equal(worker.resources.requests.memory, '1Gi');
   assert.deepEqual(worker.startupProbe.httpGet, { path: '/startupz', port: 'probes' });
-  assert.equal(worker.startupProbe.failureThreshold, 60);
+  assert.equal(worker.startupProbe.periodSeconds, 2);
+  assert.equal(worker.startupProbe.periodSeconds * worker.startupProbe.failureThreshold, 600);
   assert.equal(worker.readinessProbe.timeoutSeconds, 5);
   assert.deepEqual(pod.initContainers.map(c => c.name), ['tls-relay', 'configure', 'fetch-token', 'component-fetcher', 'component-sync']);
   assert.equal(pod.initContainers[0].restartPolicy, 'Always');

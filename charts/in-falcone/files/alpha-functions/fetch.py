@@ -16,6 +16,7 @@ from urllib.parse import quote, urlsplit
 
 MAX_COMPONENT = 64 * 1024 * 1024
 MAX_SIGNATURE = 16 * 1024
+SYNC_READY_MARKER = '.sync-ready'
 
 
 class FetchFailure(Exception):
@@ -309,6 +310,8 @@ class Synchronizer:
 
 def sync_forever(synchronizer, wait=time.sleep):
     failures = 0
+    started = synchronizer.clock()
+    ready = False
     while True:
         try:
             delay = synchronizer.step()
@@ -317,6 +320,11 @@ def sync_forever(synchronizer, wait=time.sleep):
             failures += 1
             delay = min(60, 5 * 2 ** min(failures - 1, 4))
             print(f'components sync failures {failures}', flush=True)
+        # Readiness gates the initial reconciliation, not later refreshes. A bad
+        # component must not keep the entire pool closed indefinitely.
+        if not ready and (failures == 0 or synchronizer.clock() - started >= 60):
+            (synchronizer.directory / SYNC_READY_MARKER).touch()
+            ready = True
         wait(delay)
 
 

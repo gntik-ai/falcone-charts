@@ -217,6 +217,10 @@ spec:
           restartPolicy: Always
           image: {{ include "in-falcone.alphaFunctions.pythonImage" . }}
           command: [python3, -B, /settings/fetch.py, --sync]
+          readinessProbe:
+            exec:
+              command: [test, -f, /var/lib/falcone/artifacts/.sync-ready]
+            periodSeconds: 2
           env:
             - {name: FALCONE_FETCH_ENDPOINT, value: "https://{{ $relay }}:8443"}
             - {name: FALCONE_FETCH_CA, value: "1"}
@@ -239,13 +243,13 @@ spec:
           startupProbe:
             httpGet: {path: /startupz, port: probes}
             timeoutSeconds: 5
-            periodSeconds: 10
-            failureThreshold: 60
+            periodSeconds: 2
+            failureThreshold: 300
           readinessProbe:
             httpGet: {path: /readyz, port: probes}
             timeoutSeconds: 5
-            periodSeconds: 10
-            failureThreshold: 3
+            periodSeconds: 2
+            failureThreshold: 15
           livenessProbe:
             httpGet: {path: /livez, port: probes}
             timeoutSeconds: 5
