@@ -227,6 +227,14 @@ success.
 
 ## Issue #152 beta sync and review notes
 
+Pod readiness waits for `/var/lib/falcone/artifacts/.sync-ready`, written after
+the first successful sync round (including a 404 fixed-list fallback), or after
+a failed round finishes at least 60 seconds after sync starts. The marker is
+ignored by component loading and cleanup. The sync sidecar polls readiness every
+two seconds without a startup probe, so the worker can start concurrently. Worker
+startup and readiness probes also poll every two seconds, retaining their
+600-second and 30-second failure budgets.
+
 After the fixed-list init succeeds, `component-sync` runs the same Python image
 and program with `--sync` as a native sidecar (`initContainers`,
 `restartPolicy: Always`). It shares the init fetcher's identity, pinned TLS relay,
