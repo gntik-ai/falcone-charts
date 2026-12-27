@@ -13,7 +13,11 @@ commit `6ddf317456fae1b7697e56071bbf73c284267c46`, CI run `50726873625`:
 
 - Manifest: `ghcr.io/gntik-ai/in-falcone-fn-runtime@sha256:2c15daac5cd38ebbaa9cacacfd1f86754bf2decf4a7a673d459902adcbc0356c`.
 - Component layer / artifact id: `sha256:5b1f5a4e00c1000d76ec9fa6bb2e40e1b80d0d170270b7bb23bee1275ab2b4e4`.
-- Worker 0.2.1: `docker.io/gntik/falcone-serverless-worker@sha256:6e2d3522518ba3509945b3e4bcadb8db2e1ab3d1a1acdaba4093bef60b62e9aa`.
+- Worker 0.2.2: `docker.io/gntik/falcone-serverless-worker@sha256:8b6aef81f474791785dcca3068892d7563e21957f200635aaed4bcfc0a7a42c3`.
+
+Worker 0.2.2 prepares listed components before requests and retains prepared results
+in the pool cache. To roll back, restore worker 0.2.1:
+`docker.io/gntik/falcone-serverless-worker@sha256:6e2d3522518ba3509945b3e4bcadb8db2e1ab3d1a1acdaba4093bef60b62e9aa`.
 
 Setting names were checked against falcone's
 [request-time handoff at 5fe019b](https://github.com/gntik-ai/falcone/blob/5fe019b/docs/reference/architecture/python-alpha-staging-proof.md),
