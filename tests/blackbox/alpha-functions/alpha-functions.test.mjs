@@ -40,9 +40,9 @@ test('executor accepts proof operators with only the two Functions alpha scope s
     assert.doesNotMatch(JSON.stringify(container.volumeMounts ?? []), /alpha-ids|alpha-component/);
 });
 
-test('native pool pins worker 0.2.1, Python and the public component, with no registry credential', () => {
+test('native pool pins worker 0.2.2, Python and the public component, with no registry credential', () => {
   const worker = pod.containers[0];
-  assert.equal(worker.image, 'docker.io/gntik/falcone-serverless-worker@sha256:6e2d3522518ba3509945b3e4bcadb8db2e1ab3d1a1acdaba4093bef60b62e9aa');
+  assert.equal(worker.image, 'docker.io/gntik/falcone-serverless-worker@sha256:8b6aef81f474791785dcca3068892d7563e21957f200635aaed4bcfc0a7a42c3');
   assert.equal(pod.imagePullSecrets, undefined);
   assert.equal(pod.automountServiceAccountToken, false);
   assert.equal(pod.securityContext.seccompProfile.type, 'RuntimeDefault');

@@ -257,7 +257,8 @@ spec:
           args: [serve, /etc/falcone/worker/worker.toml]
           ports: [{name: execute, containerPort: 8080}, {name: probes, containerPort: 8081}]
           securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
-          resources: {requests: {cpu: 250m, memory: 1Gi}, limits: {cpu: "2", memory: 1Gi}}
+          # Prepared components persist in cache; pod storage limits must cover all disk emptyDirs plus layers and logs.
+          resources: {requests: {cpu: 250m, memory: 1Gi, ephemeral-storage: 1Gi}, limits: {cpu: "2", memory: 1Gi, ephemeral-storage: 5Gi}}
           startupProbe:
             httpGet: {path: /startupz, port: probes}
             timeoutSeconds: 5
@@ -297,7 +298,7 @@ spec:
         - {name: config, emptyDir: {sizeLimit: 1Mi}}
         - {name: components, emptyDir: {sizeLimit: 1Mi}}
         - {name: roots, emptyDir: {sizeLimit: 1Mi}}
-        - {name: cache, emptyDir: {sizeLimit: 1Gi}}
+        - {name: cache, emptyDir: {sizeLimit: 4Gi}}
         - {name: artifacts, emptyDir: {sizeLimit: 768Mi}}
         - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
 ---
