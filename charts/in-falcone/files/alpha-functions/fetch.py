@@ -129,7 +129,7 @@ def fetch_one(endpoint, token, entry, directory, context=None):
 
 def main():
     def stop(*_):
-        raise SystemExit(1)
+        raise SystemExit(0 if '--sync' in sys.argv else 1)
     signal.signal(signal.SIGTERM, stop)
     directory = Path('/var/lib/falcone/artifacts')
     try:

@@ -133,6 +133,7 @@ spec:
     metadata:
       labels: {workflow.falcone.io/alpha: "true", workflow.falcone.io/role: {{ $role }}}
       annotations:
+        checksum/tls-terminator: {{ $.Files.Get "files/alpha-workflow/tls-terminator.mjs" | sha256sum }}
         checksum/alpha-settings: {{ printf "%s%s%s%s" ($.Files.Get "files/alpha-workflow/configure.mjs") ($.Files.Get "files/alpha-workflow/refresh.mjs") (toJson $identity) (toJson $workerIdentity) | sha256sum }}
         {{- if and $nativeWorker (eq $role "engine") }}
         checksum/native-worker-trust: {{ printf "%s%s" ($.Files.Get "files/native-workflow-worker/configure.mjs") (include "in-falcone.nativeWorkflowWorker.identity" $) | sha256sum }}
