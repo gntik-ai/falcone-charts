@@ -330,3 +330,10 @@ checksum annotations. Subsequent identical issuer inputs keep stable annotations
 migration, immutable-image, backup/parity and External Secrets/OpenBao gates remain
 in force. The manual Keycloak backchannel/login and full-platform checks must be
 recorded on issue #81 before release.
+
+## ServiceMonitors for the cluster's own Prometheus
+
+`observability.serviceMonitors.enabled` (default `false`) renders two `ServiceMonitor`
+objects, `{release}-control-plane` and `{release}-gateway`, where the Prometheus operator's
+kind exists. Only `values/staging-cluster.yaml` turns it on. Other installations render
+the same objects as before. No workload changes or restarts.

@@ -42,6 +42,9 @@ kafka:
     size: 10Gi
     storageClass: local-path
 observability:
+  # The cluster's own Prometheus evaluates Falcone's alert rules, so it has to measure Falcone.
+  serviceMonitors:
+    enabled: true
   persistence:
     size: 10Gi
     storageClass: local-path

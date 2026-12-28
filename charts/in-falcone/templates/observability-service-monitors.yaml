@@ -1,0 +1,81 @@
+{{- /*
+  For a cluster whose own Prometheus operator should measure Falcone too. The chart's PrometheusRules
+  are also evaluated by that Prometheus, and their absent() alerts fire there until it scrapes the
+  same targets under the same job names as observability-prometheus-config.yaml: keep them in step.
+*/}}
+{{- $observability := .Values.observability | default dict -}}
+{{- $monitors := get $observability "serviceMonitors" | default dict -}}
+{{- if and (get $monitors "enabled" | default false) (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor") }}
+{{- if get (get $observability "serviceAccount" | default dict) "automountToken" | default false }}
+  {{- fail "observability.serviceMonitors.enabled requires observability.serviceAccount.automountToken=false: the metrics Services and the job names exist only in that mode" }}
+{{- end }}
+{{- $scrapeLimits := get $observability "scrapeLimits" | default dict -}}
+{{- $sampleLimit := get $scrapeLimits "sampleLimit" | default 1000000 | int -}}
+{{- $labelValueLengthLimit := get $scrapeLimits "labelValueLengthLimit" | default 512 | int -}}
+{{- $workloads := list
+  (dict "job" "falcone-control-plane" "component" (.Values.controlPlane.wrapper.componentId | default "controlPlane") "service" (include "in-falcone.componentMetricsServiceName" (dict "root" . "component" "controlPlane")))
+  (dict "job" "falcone-control-plane-executor" "component" (.Values.controlPlaneExecutor.wrapper.componentId | default "controlPlaneExecutor") "service" (include "in-falcone.componentMetricsServiceName" (dict "root" . "component" "controlPlaneExecutor")))
+-}}
+{{- $names := list -}}
+{{- range $workloads }}{{- $names = append $names (regexQuoteMeta .service) }}{{- end }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ printf "%s-control-plane" .Release.Name | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "in-falcone.labels" . | nindent 4 }}
+    in-falcone.io/component: observability
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      in-falcone.io/component: observability
+  sampleLimit: {{ $sampleLimit }}
+  labelValueLengthLimit: {{ $labelValueLengthLimit }}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      relabelings:
+        # Both metrics Services carry the same labels: only their names tell them apart.
+        - sourceLabels: [__meta_kubernetes_service_name]
+          regex: {{ join "|" $names | quote }}
+          action: keep
+        {{- range $workloads }}
+        - sourceLabels: [__meta_kubernetes_service_name]
+          regex: {{ regexQuoteMeta .service | quote }}
+          targetLabel: job
+          replacement: {{ .job }}
+        - sourceLabels: [__meta_kubernetes_service_name]
+          regex: {{ regexQuoteMeta .service | quote }}
+          targetLabel: component
+          replacement: {{ .component }}
+        {{- end }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ printf "%s-gateway" .Release.Name | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "in-falcone.labels" . | nindent 4 }}
+    in-falcone.io/component: observability
+spec:
+  selector:
+    matchLabels:
+      {{- include "in-falcone.componentSelectorLabels" (dict "root" . "component" "apisix") | nindent 6 }}
+  sampleLimit: {{ $sampleLimit }}
+  labelValueLengthLimit: {{ $labelValueLengthLimit }}
+  endpoints:
+    - port: {{ .Values.apisix.service.portName | default "http" }}
+      path: {{ .Values.gatewayPolicy.observability.gatewayMetrics.metricsPath | default "/apisix/prometheus/metrics" | quote }}
+      interval: 30s
+      relabelings:
+        # The gateway's admin Service carries the same labels.
+        - sourceLabels: [__meta_kubernetes_service_name]
+          regex: {{ include "in-falcone.componentServiceNameByAlias" (dict "root" . "component" "apisix") | regexQuoteMeta | quote }}
+          action: keep
+        - targetLabel: job
+          replacement: falcone-apisix
+        - targetLabel: component
+          replacement: gateway
+{{- end }}

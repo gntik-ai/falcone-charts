@@ -1558,6 +1558,15 @@
                 }
               }
             },
+            "serviceMonitors": {
+              "type": ["object", "null"],
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            },
             "networkPolicy": {
               "$ref": "#/definitions/telemetryIngressPolicy"
             }

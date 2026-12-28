@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { assertSuccess, run, umbrellaChart, yamlDocuments } from './blackbox/fixtures/blackbox.mjs'
+import { assertFailure, assertSuccess, run, umbrellaChart, yamlDocuments } from './blackbox/fixtures/blackbox.mjs'
 
 function scrapeTopology(args = [], release = 'falcone-bbx') {
   const result = run('helm', ['template', release, umbrellaChart,
@@ -136,6 +136,65 @@ test('scrape limits reject values that disable limits or produce invalid Prometh
         '--set', `observability.scrapeLimits.${key}=${value}`], { timeout: 0 })
       assert.notEqual(result.status, 0, `${key}=${value} must be rejected`)
       assert.match(result.stderr, new RegExp(key))
+    }
+  }
+})
+
+const operator = ['--api-versions', 'monitoring.coreos.com/v1/ServiceMonitor']
+const enabled = ['--set', 'observability.serviceMonitors.enabled=true']
+const monitorsOf = (objects) => objects.filter((object) => object.kind === 'ServiceMonitor'
+  && object.metadata.labels['in-falcone.io/component'] === 'observability')
+
+// What the operator's Prometheus would scrape: selected Services, then relabeling (anchored regexes).
+function monitoredTargets(objects) {
+  return monitorsOf(objects).flatMap(({ spec }) => spec.endpoints.flatMap((endpoint) => objects
+    .filter((object) => object.kind === 'Service' && Object.entries(spec.selector.matchLabels)
+      .every(([key, value]) => object.metadata.labels?.[key] === value))
+    .flatMap((service) => {
+      const port = service.spec.ports.find((entry) => entry.name === endpoint.port)
+      const labels = { job: service.metadata.name }
+      let kept = Boolean(port)
+      for (const rule of endpoint.relabelings) {
+        const matches = !rule.regex || new RegExp(`^(?:${rule.regex})$`).test(service.metadata.name)
+        if (rule.action === 'keep') kept &&= matches
+        else if (matches) labels[rule.targetLabel] = rule.replacement
+      }
+      return kept ? [{ service: service.metadata.name, port: port.port, path: endpoint.path, ...labels }] : []
+    }))).sort((a, b) => a.job.localeCompare(b.job))
+}
+
+test('ServiceMonitors are opt-in, capability-gated and refuse the mode without metrics Services', () => {
+  assert.deepEqual(monitorsOf(scrapeTopology(operator).objects), [])
+  assert.deepEqual(monitorsOf(scrapeTopology(enabled).objects), [])
+  assert.deepEqual(monitorsOf(scrapeTopology([...operator, '--set', 'observability.serviceMonitors=null']).objects), [])
+  assert.equal(monitorsOf(scrapeTopology([...operator, ...enabled]).objects).length, 2)
+  assertFailure(run('helm', ['template', 'falcone-bbx', umbrellaChart, ...operator, ...enabled,
+    '--set', 'observability.serviceAccount.automountToken=true'], { timeout: 0 }),
+  'monitors without metrics Services must be refused')
+})
+
+test('ServiceMonitors select the same targets, names and limits as the bundled Prometheus', () => {
+  for (const [args, release] of [
+    [[], 'falcone-bbx'], [[], `falcone-${'x'.repeat(40)}`],
+    [['--set', 'controlPlane.wrapper.componentId=api', '--set', 'controlPlaneExecutor.wrapper.componentId=worker',
+      '--set-string', 'controlPlane.podAnnotations.prometheus\\.io/port=9081',
+      '--set', 'observability.scrapeLimits.sampleLimit=750000'], 'falcone-bbx'],
+  ]) {
+    const { objects, jobs } = scrapeTopology([...operator, ...enabled, ...args], release)
+    const bundled = jobs.filter((job) => job.job_name.startsWith('falcone-')).map((job) => {
+      const target = job.dns_sd_configs
+        ? { host: job.dns_sd_configs[0].names[0], port: job.dns_sd_configs[0].port, component: job.relabel_configs[0].replacement }
+        : { host: job.static_configs[0].targets[0].split(':')[0], port: Number(job.static_configs[0].targets[0].split(':')[1]),
+          component: job.static_configs[0].labels.component }
+      return { service: target.host.split('.')[0], port: target.port, path: job.metrics_path, job: job.job_name, component: target.component }
+    }).sort((a, b) => a.job.localeCompare(b.job))
+    assert.equal(bundled.length, 3)
+    assert.deepEqual(monitoredTargets(objects), bundled)
+    const control = jobs.find((job) => job.job_name === 'falcone-control-plane')
+    for (const { metadata, spec } of monitorsOf(objects)) {
+      assert.ok(metadata.name.length <= 63)
+      assert.equal(spec.sampleLimit, control.sample_limit)
+      assert.equal(spec.labelValueLengthLimit, control.label_value_length_limit)
     }
   }
 })

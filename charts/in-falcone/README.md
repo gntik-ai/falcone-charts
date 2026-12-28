@@ -27,6 +27,13 @@ The length default accommodates static route templates and discovery labels.
 Exceeding either limit fails the entire target scrape; monitor `up == 0` and size
 environment overrides against observed legitimate counts before lowering limits.
 
+Where a Prometheus operator runs in the cluster, the chart's `PrometheusRule` objects
+are evaluated by that Prometheus as well. Set `observability.serviceMonitors.enabled=true`
+(default `false`) so that it also measures the control plane, the executor and the
+gateway, under the job names the rules use; without it, `FalconeControlPlaneUnavailable`,
+`FalconeExecutorUnavailable` and `FalconeFlowAuditRelayStale` fire there although Falcone
+is fine. It needs `observability.serviceAccount.automountToken=false`, the default.
+
 ### Rendering without Temporal
 
 `temporal.enabled` is a boolean, defaulting to `true`. Since this change,

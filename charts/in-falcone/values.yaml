@@ -3578,6 +3578,10 @@ observability:
   scrapeLimits:
     sampleLimit: 1000000
     labelValueLengthLimit: 512
+  # ServiceMonitors for the cluster's own Prometheus operator, under the job names the alert
+  # rules use. Rendered only where the operator's kind exists; needs automountToken: false.
+  serviceMonitors:
+    enabled: false
   networkPolicy:
     # Ingress only; scrape and DNS egress stay unrestricted. kindnet does not enforce this.
     enabled: true
