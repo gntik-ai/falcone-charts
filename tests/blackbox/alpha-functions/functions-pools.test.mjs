@@ -6,6 +6,7 @@ import { keycloakCredentials, main, register, registerPool } from '../../../char
 import { acquire } from '../../../charts/in-falcone/files/alpha-functions/token.mjs';
 import { render, run, combined, assertFailure, umbrellaChart, workloadPodSpecs } from '../fixtures/blackbox.mjs';
 import { createHash, generateKeyPairSync } from 'node:crypto';
+import { BlockList, isIPv6 } from 'node:net';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -233,6 +234,58 @@ test('a pool identity, key material and policies are scoped to its own tenant an
   // The existing pool's policy and service never select a named pool's pods.
   const legacy = find(withTwo, 'NetworkPolicy', 'falcone-bbx-alpha-functions').spec.podSelector.matchLabels;
   for (const pool of two) assert.notEqual(find(withTwo, 'Deployment', base(pool.name)).spec.template.metadata.labels['falcone.dev/native-alpha'], legacy['falcone.dev/native-alpha']);
+});
+
+// Kubernetes egress semantics for a destination outside the cluster: policies selecting a pod add up,
+// a rule without `to` or `ports` admits any, and pod or namespace peers never match such an address.
+function inCidr(address, cidr) {
+  const [network, prefix] = cidr.split('/');
+  const family = isIPv6(network) ? 'ipv6' : 'ipv4';
+  if (family !== (isIPv6(address) ? 'ipv6' : 'ipv4')) return false;
+  const list = new BlockList();
+  list.addSubnet(network, Number(prefix), family);
+  return list.check(address, family);
+}
+function egressAdmits(rendered, labels, address, port, protocol = 'TCP') {
+  const policies = rendered.objects.filter(o => o.kind === 'NetworkPolicy'
+    && (o.metadata.namespace ?? 'falcone-bbx') === 'falcone-bbx' && o.spec.policyTypes.includes('Egress')
+    && Object.entries(o.spec.podSelector.matchLabels ?? {}).every(([k, v]) => labels[k] === v)
+    && !o.spec.podSelector.matchExpressions);
+  assert.ok(policies.length > 0, 'an egress policy must isolate the pod');
+  return policies.some(policy => (policy.spec.egress ?? []).some(rule =>
+    (!rule.ports || rule.ports.some(p => (p.protocol ?? 'TCP') === protocol && (p.port === undefined || p.port === port)))
+    && (!rule.to || rule.to.some(({ ipBlock }) => ipBlock && inCidr(address, ipBlock.cidr)
+      && !(ipBlock.except ?? []).some(cidr => inCidr(address, cidr))))));
+}
+
+test('named pools, and only they, reach public addresses, on TCP 443 alone', () => {
+  const staging = render(umbrellaChart, args);
+  const publicAddresses = ['1.1.1.1', '93.184.216.34', '100.128.0.1', '172.32.0.1', '2606:4700:4700::1111'];
+  const refusedAddresses = ['0.0.0.1', '10.0.0.1', '10.255.255.254', '172.16.0.1', '172.31.255.254', '192.168.1.1',
+    '127.0.0.1', '169.254.169.254', '100.64.0.1', '100.127.255.254', '192.0.0.8', '192.0.2.1', '192.88.99.1',
+    '198.18.0.1', '198.51.100.1', '203.0.113.1', '224.0.0.1', '240.0.0.1', '255.255.255.255',
+    '::1', 'fd00::1', 'fe80::1', 'ff02::1', '64:ff9b::a9fe:a9fe'];
+  for (const [rendered, names] of [[staging, ['beta']], [withTwo, ['alpha', 'beta']]]) {
+    const labels = name => find(rendered, 'Deployment', name).spec.template.metadata.labels;
+    for (const name of names) {
+      for (const address of publicAddresses) {
+        assert.equal(egressAdmits(rendered, labels(base(name)), address, 443), true, `${name} ${address}:443`);
+        for (const [port, protocol] of [[80, 'TCP'], [8443, 'TCP'], [443, 'UDP']])
+          assert.equal(egressAdmits(rendered, labels(base(name)), address, port, protocol), false, `${name} ${address}:${port}/${protocol}`);
+      }
+      for (const address of refusedAddresses)
+        assert.equal(egressAdmits(rendered, labels(base(name)), address, 443), false, `${name} ${address}:443`);
+      // DNS, Keycloak and the control plane keep their rules.
+      const [dns, internal, external, ...rest] = find(rendered, 'NetworkPolicy', base(name)).spec.egress;
+      const alphaRules = find(rendered, 'NetworkPolicy', 'falcone-bbx-alpha-functions').spec.egress;
+      assert.deepEqual([dns, internal], alphaRules);
+      assert.deepEqual(external.ports, [{ protocol: 'TCP', port: 443 }]);
+      assert.deepEqual(rest, []);
+    }
+    for (const address of [...publicAddresses, ...refusedAddresses])
+      for (const port of [80, 443])
+        assert.equal(egressAdmits(rendered, labels('falcone-bbx-alpha-functions'), address, port), false, `alpha ${address}:${port}`);
+  }
 });
 
 test('the empty list leaves the alpha pool\'s scripts and settings without any pool handling', () => {

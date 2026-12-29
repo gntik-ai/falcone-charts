@@ -306,8 +306,9 @@ spec:
         - {name: artifacts, emptyDir: {sizeLimit: 768Mi}}
         - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
 ---
-# Only the control plane may call this pool, and the pool may reach only DNS, Keycloak and the control
-# plane. No policy lets any pool pod reach another pool, and each pool selects only its own pods.
+# Only the control plane may call this pool. The pool may reach only DNS, Keycloak, the control plane
+# and public addresses on TCP 443. No policy lets any pool pod reach another pool, and each pool selects
+# only its own pods.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -341,5 +342,15 @@ spec:
             matchLabels:
               {{- include "in-falcone.componentSelectorLabels" (dict "root" $ "component" "controlPlane") | nindent 14 }}
       ports: [{protocol: TCP, port: 8080}]
+    # Functions' HTTPS calls: the native workflow worker's list for http.request, plus multicast and
+    # reserved ranges. The worker checks each Function's hosts, the certificate and resolved addresses.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.88.99.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4]
+        - ipBlock:
+            cidr: "::/0"
+            except: ["::1/128", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001:db8::/32", "fc00::/7", "fe80::/10", "ff00::/8"]
+      ports: [{protocol: TCP, port: 443}]
 {{- end }}
 {{- end }}
