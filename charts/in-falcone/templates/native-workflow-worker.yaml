@@ -11,6 +11,8 @@
 {{- $engineUrl := printf "https://%s-alpha-workflow-engine.%s.svc:8443" .Release.Name .Release.Namespace -}}
 {{- $openshift := .Values.global.podSecurity.openshiftRestricted -}}
 {{- $roleSql := .Files.Get "files/native-workflow-worker/role.sql" -}}
+{{- $email := eq (include "in-falcone.nativeWorkflowWorker.email.enabled" .) "true" -}}
+{{- $mail := .Values.global.nativeWorkflowWorker.email | default dict -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -58,6 +60,9 @@ spec:
       labels: {app.kubernetes.io/name: native-workflow-worker, app.kubernetes.io/instance: {{ .Release.Name }}}
       annotations:
         checksum/native-settings: {{ printf "%s%s%s" (.Files.Get "files/native-workflow-worker/configure.mjs") (.Files.Get "files/native-workflow-worker/probe.mjs") (toJson $identity) | sha256sum }}
+        {{- if $email }}
+        checksum/mail-settings: {{ toJson (pick $mail "host" "port" "security" "username" "from") | sha256sum }}
+        {{- end }}
     spec:
       serviceAccountName: {{ $name }}
       automountServiceAccountToken: false
@@ -114,6 +119,14 @@ spec:
                 secretKeyRef:
                   name: {{ (.Values.global.flowExecutionToken | default dict).secretName | default "in-falcone-flow-execution-token" }}
                   key: FLOW_EXECUTION_TOKEN_SECRET
+            {{- if $email }}
+            - {name: FLOW_SMTP_HOST, value: {{ $mail.host | quote }}}
+            - {name: FLOW_SMTP_PORT, value: {{ $mail.port | int | toString | quote }}}
+            - {name: FLOW_SMTP_SECURITY, value: {{ $mail.security | quote }}}
+            - {name: FLOW_SMTP_USERNAME, value: {{ $mail.username | quote }}}
+            - {name: FLOW_SMTP_FROM, value: {{ $mail.from | quote }}}
+            - {name: FLOW_SMTP_PASSWORD_FILE, value: /email/password}
+            {{- end }}
             {{- if $tls }}
             {{- range ($transport.env | default list) }}
             {{- if ne (.name | default "") "NODE_EXTRA_CA_CERTS" }}
@@ -145,6 +158,9 @@ spec:
             - {name: state, mountPath: /state}
             - {name: signing, mountPath: /signing, readOnly: true}
             - {name: engine-tls, mountPath: /engine-tls, readOnly: true}
+            {{- if $email }}
+            - {name: email, mountPath: /email, readOnly: true}
+            {{- end }}
             {{- if $ca }}
             - {name: falcone-transport-ca, mountPath: {{ $transport.caMountPath | default "/etc/falcone/tls" }}, readOnly: true}
             {{- end }}
@@ -167,6 +183,13 @@ spec:
           secret:
             secretName: in-falcone-alpha-workflow-engine-tls
             items: [{key: tls.crt, path: tls.crt}]
+        {{- if $email }}
+        - name: email
+          secret:
+            secretName: in-falcone-native-workflow-worker-email
+            defaultMode: 0440
+            items: [{key: password, path: password}]
+        {{- end }}
         {{- if $ca }}
         - name: falcone-transport-ca
           secret: {secretName: {{ $transport.caSecretName }}}

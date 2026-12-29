@@ -10,6 +10,11 @@ true
 {{- end -}}
 {{- end -}}
 
+{{/* "true" when the worker is on and has mail settings (email.send). */}}
+{{- define "in-falcone.nativeWorkflowWorker.email.enabled" -}}
+{{- if and (eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true") (dig "email" "enabled" false (.Values.global.nativeWorkflowWorker | default dict)) -}}true{{- end -}}
+{{- end -}}
+
 {{/* Credential bootstrap records under secret/alpha/workflow/, as words of a shell `for` list. */}}
 {{- define "in-falcone.nativeWorkflowWorker.records" -}}
 {{- if eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true" }} native-worker native-worker-db{{ end -}}
