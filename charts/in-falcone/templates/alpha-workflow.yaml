@@ -61,7 +61,7 @@ spec:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: in-falcone-alpha-workflow-migrate-df048b7ba63e
+  name: in-falcone-alpha-workflow-migrate-2f787f90648e
   annotations: {argocd.argoproj.io/sync-wave: "3"}
 spec:
   backoffLimit: 6
@@ -152,7 +152,7 @@ spec:
         {{- end }}
       initContainers:
         - name: wait-for-proof-ids
-          image: {{ include "in-falcone.alphaWorkflow.betaEngineImage" $ }}
+          image: {{ include (ternary "in-falcone.alphaWorkflow.betaEngineImage" "in-falcone.alphaWorkflow.workerHelperImage" (eq $role "engine")) $ }}
           command: [node, /settings/configure.mjs]
           securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
           env:

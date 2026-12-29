@@ -7,7 +7,7 @@ import { provisionRoles } from '../../../charts/in-falcone/files/alpha-workflow/
 import { runMigration } from '../../../charts/in-falcone/files/alpha-workflow/migrate.mjs';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
-import { render, run, assertSuccess, umbrellaChart, workloadPodSpecs, allContainers } from '../fixtures/blackbox.mjs';
+import { render, run, assertSuccess, umbrellaChart, workloadPodSpecs, allContainers, sha256 } from '../fixtures/blackbox.mjs';
 import { proofScope, configure, realmTrust } from '../../../charts/in-falcone/files/alpha-workflow/configure.mjs';
 import { refreshOnce, refresh } from '../../../charts/in-falcone/files/alpha-workflow/refresh.mjs';
 
@@ -19,9 +19,11 @@ const named = (kind, name) => objects.find(o => o.kind === kind && o.metadata.na
 const deployment = role => named('Deployment', `falcone-bbx-alpha-workflow-${role}`);
 const pod = role => deployment(role).spec.template.spec;
 const wave = object => Number(object.metadata.annotations?.['argocd.argoproj.io/sync-wave'] ?? 0);
-const engineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:1fefafd141b6d029f1fa0b5a3880f702877590b7ab2728bbe24bd0ccde78f039';
+const engineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:241d0e02546c5f6eb858cf6fa47da4b767e45ff2e5eda16c10f76c630208d748';
+// The worker's init stays on the previous engine so the upgrade does not restart the worker.
+const workerHelperImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:1fefafd141b6d029f1fa0b5a3880f702877590b7ab2728bbe24bd0ccde78f039';
 const workerImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:35ed6275b9549c374e15f89d9631e580de7e8aa52e9d4f068eb7ae96cb06bed7';
-const migration = named('Job', 'in-falcone-alpha-workflow-migrate-df048b7ba63e');
+const migration = named('Job', 'in-falcone-alpha-workflow-migrate-2f787f90648e');
 const settings = JSON.parse(named('ConfigMap', 'in-falcone-alpha-workflow-settings').data['identity.json']);
 const registration = named('Job', 'in-falcone-alpha-functions-pools-registration');
 const executor = objects.find(o => o.kind === 'Deployment' && o.spec.template.spec.containers.some(c => c.name === 'control-plane-executor'));
@@ -31,12 +33,15 @@ test('beta upgrade creates a new migration Job before replacing engine and worke
   const job = upgraded.find(o => o.kind === 'Job' && o.metadata.name === migration.metadata.name);
   assert.ok(job);
   // A new name avoids patching the previous completed Job's immutable pod template.
-  assert.equal(upgraded.some(o => o.metadata.name === 'in-falcone-alpha-workflow-migrate-d68c5a93f3b5'), false);
-  assert.equal(job.metadata.name, 'in-falcone-alpha-workflow-migrate-df048b7ba63e');
+  for (const previous of ['d68c5a93f3b5', 'df048b7ba63e']) {
+    assert.equal(upgraded.some(o => o.metadata.name === `in-falcone-alpha-workflow-migrate-${previous}`), false);
+  }
+  assert.equal(job.metadata.name, 'in-falcone-alpha-workflow-migrate-2f787f90648e');
   assert.equal(wave(job), 3);
   for (const c of [...job.spec.template.spec.initContainers, ...job.spec.template.spec.containers]) {
     assert.equal(c.image, engineImage);
   }
+  assert.equal(job.spec.template.spec.initContainers.length + job.spec.template.spec.containers.length, 2);
   for (const role of ['engine', 'worker']) {
     const d = upgraded.find(o => o.kind === 'Deployment' && o.metadata.name === deployment(role).metadata.name);
     assert.ok(wave(job) < wave(d));
@@ -50,7 +55,11 @@ test('beta images stay confined to workflow workloads and Functions scripts keep
   for (const {object, container} of containers) {
     const context = `${object.kind}/${object.metadata.name}: ${container.name}`;
     if (container.image === engineImage) {
-      assert.ok([migration, deployment('engine'), deployment('worker')].includes(object), context);
+      assert.ok([migration, deployment('engine')].includes(object), context);
+    }
+    if (container.image === workerHelperImage) {
+      assert.equal(object, deployment('worker'), context);
+      assert.equal(container.name, 'wait-for-proof-ids', context);
     }
     if (container.image === workerImage) assert.equal(object, deployment('worker'), context);
   }
@@ -67,25 +76,60 @@ test('beta images stay confined to workflow workloads and Functions scripts keep
   }
 });
 
-test('the previous workflow digests remain only as the documented way back', () => {
-  const previous = [
-    'sha256:85303a8e70d1d8bafe6afe8cbda54926cc87c45dcadb6e63e2d8fa83015e5c58',
-    'sha256:6f16bd8a71b6c18e6a4f80ef9b7d9091397e2f8f7fabc26147a01b7faf2a19ae',
-  ];
+test('the previous engine stays only in the worker init and as the documented way back', () => {
+  const previous = workerHelperImage.split('@')[1];
+  assert.deepEqual(allContainers(objects).filter(({container}) => container.image.endsWith(previous))
+    .map(({object, container}) => [object, container.name]), [[deployment('worker'), 'wait-for-proof-ids']]);
+  assert.equal(staging.text.split(previous).length, 2);
   const docs = readFileSync(resolve(umbrellaChart, 'docs/alpha-workflow.md'), 'utf8');
   const rollback = docs.indexOf('Rollback must update');
   assert.ok(rollback > 0);
-  for (const digest of previous) {
-    assert.equal(staging.text.includes(digest), false);
-    assert.equal(docs.split(digest).length, 2);
-    assert.ok(docs.indexOf(digest) > rollback);
-  }
+  assert.ok(docs.slice(rollback).includes(workerHelperImage));
+  assert.ok(docs.slice(rollback).includes('in-falcone-alpha-workflow-migrate-df048b7ba63e'));
+  assert.equal(docs.includes('in-falcone-alpha-workflow-migrate-d68c5a93f3b5'), false);
 });
+
+// SHA-256 of each rendered document before the engine of commit 2f787f90648e (#196).
+// The worker and the Functions workloads must not restart, so their bytes must not change.
+const unchanged = {
+  'Deployment/falcone-bbx-alpha-functions-pool-beta': '8814de5272345f1155b8046176f95bbb43d230f93a6dfb86e90e3e00b4968148',
+  'Deployment/falcone-bbx-alpha-functions': 'd1de6dd8e2a4d77331b409c940fdabe5327640903e20065a3402bd3eb491b1d9',
+  'Deployment/falcone-bbx-alpha-workflow-worker': '685a34c017210d5dfa1c63a451c0ed17e2320f3319ca7a75c3813a1f290a2969',
+  'Job/in-falcone-alpha-functions-pools-registration': 'bb315f902243f7daf77d32872ad73015e78797e0079e4b62a6aecc7a958b2bfe',
+  'Job/in-falcone-alpha-functions-ca-publisher': '74dc568a4cbdb5d1c548f57302ee8ef1ccc20c230d0a9d5e88fafa5cb0a0b727',
+  'function-build-upload-tls': '425143cd7d732857867de6f6cd977b7004d05d1bed27be21f496e870441a1f4a',
+};
+
+test('the worker Deployment and every Functions workload render byte for byte as before', () => {
+  assert.deepEqual(unchangedHashes(), unchanged);
+});
+
+function unchangedHashes() {
+  const controlPlaneImage = allContainers(objects).find(({container}) => container.name === 'control-plane').container.image;
+  const workloads = workloadPodSpecs(objects).map(({object}) => object).filter(o =>
+    o === deployment('worker') || o.metadata.name.includes('alpha-functions'));
+  const documents = staging.text.split(/^---\n/m);
+  const hashes = Object.fromEntries(workloads.map(({kind, metadata}) => {
+    const matches = documents.filter(d => d.split('\n').includes(`kind: ${kind}`) && d.split('\n').includes(`  name: ${metadata.name}`));
+    assert.equal(matches.length, 1, `${kind}/${metadata.name}`);
+    // The registration Job follows the control-plane release, which changes on its own.
+    return [`${kind}/${metadata.name}`, sha256(matches[0].replaceAll(controlPlaneImage, 'CONTROL_PLANE_IMAGE'))];
+  }));
+  // The control-plane's Functions relay uses the Functions pin; the rest of that Deployment is not Functions'.
+  const relay = allContainers(objects).find(({container}) => container.name === 'function-build-upload-tls').container;
+  hashes['function-build-upload-tls'] = sha256(JSON.stringify(relay));
+  return hashes;
+}
 
 test('alpha workloads use only the recorded digests, no hooks, HTTP readiness and migration first', () => {
   const refs = allContainers([migration, deployment('engine'), deployment('worker')]);
   assert.ok(refs.length >= 7);
-  for (const {container} of refs) assert.ok([engineImage, workerImage].includes(container.image), container.image);
+  for (const {object, container} of refs) {
+    const worker = object === deployment('worker');
+    const expected = container.name === 'wait-for-proof-ids' && worker ? workerHelperImage
+      : ['worker', 'invoke-credential-refresher'].includes(container.name) ? workerImage : engineImage;
+    assert.equal(container.image, expected, `${object.metadata.name}: ${container.name}`);
+  }
   for (const o of [migration, deployment('engine'), deployment('worker')]) {
     assert.equal(o.metadata.annotations?.['helm.sh/hook'], undefined);
     assert.equal(o.metadata.annotations?.['argocd.argoproj.io/hook'], undefined);
