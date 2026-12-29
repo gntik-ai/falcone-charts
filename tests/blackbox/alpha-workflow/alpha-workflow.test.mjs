@@ -19,11 +19,13 @@ const named = (kind, name) => objects.find(o => o.kind === kind && o.metadata.na
 const deployment = role => named('Deployment', `falcone-bbx-alpha-workflow-${role}`);
 const pod = role => deployment(role).spec.template.spec;
 const wave = object => Number(object.metadata.annotations?.['argocd.argoproj.io/sync-wave'] ?? 0);
-const engineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:241d0e02546c5f6eb858cf6fa47da4b767e45ff2e5eda16c10f76c630208d748';
+const engineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:d6a014f265bd4ccbf07594b38be3433aa65a8e653b09e2aa2a7766a9b481463a';
+// The engine before this change: the documented way back, no longer rendered.
+const previousBetaEngineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:241d0e02546c5f6eb858cf6fa47da4b767e45ff2e5eda16c10f76c630208d748';
 // The worker's init stays on the previous engine so the upgrade does not restart the worker.
 const workerHelperImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:1fefafd141b6d029f1fa0b5a3880f702877590b7ab2728bbe24bd0ccde78f039';
 const workerImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:35ed6275b9549c374e15f89d9631e580de7e8aa52e9d4f068eb7ae96cb06bed7';
-const migration = named('Job', 'in-falcone-alpha-workflow-migrate-2f787f90648e');
+const migration = named('Job', 'in-falcone-alpha-workflow-migrate-c12f4ac88e43');
 const settings = JSON.parse(named('ConfigMap', 'in-falcone-alpha-workflow-settings').data['identity.json']);
 const registration = named('Job', 'in-falcone-alpha-functions-pools-registration');
 const executor = objects.find(o => o.kind === 'Deployment' && o.spec.template.spec.containers.some(c => c.name === 'control-plane-executor'));
@@ -33,10 +35,10 @@ test('beta upgrade creates a new migration Job before replacing engine and worke
   const job = upgraded.find(o => o.kind === 'Job' && o.metadata.name === migration.metadata.name);
   assert.ok(job);
   // A new name avoids patching the previous completed Job's immutable pod template.
-  for (const previous of ['d68c5a93f3b5', 'df048b7ba63e']) {
+  for (const previous of ['d68c5a93f3b5', 'df048b7ba63e', '2f787f90648e']) {
     assert.equal(upgraded.some(o => o.metadata.name === `in-falcone-alpha-workflow-migrate-${previous}`), false);
   }
-  assert.equal(job.metadata.name, 'in-falcone-alpha-workflow-migrate-2f787f90648e');
+  assert.equal(job.metadata.name, 'in-falcone-alpha-workflow-migrate-c12f4ac88e43');
   assert.equal(wave(job), 3);
   for (const c of [...job.spec.template.spec.initContainers, ...job.spec.template.spec.containers]) {
     assert.equal(c.image, engineImage);
@@ -76,7 +78,7 @@ test('beta images stay confined to workflow workloads and Functions scripts keep
   }
 });
 
-test('the previous engine stays only in the worker init and as the documented way back', () => {
+test('the older engine stays only in the worker init and the previous one only as the documented way back', () => {
   const previous = workerHelperImage.split('@')[1];
   assert.deepEqual(allContainers(objects).filter(({container}) => container.image.endsWith(previous))
     .map(({object, container}) => [object, container.name]), [[deployment('worker'), 'wait-for-proof-ids']]);
@@ -84,12 +86,14 @@ test('the previous engine stays only in the worker init and as the documented wa
   const docs = readFileSync(resolve(umbrellaChart, 'docs/alpha-workflow.md'), 'utf8');
   const rollback = docs.indexOf('Rollback must update');
   assert.ok(rollback > 0);
-  assert.ok(docs.slice(rollback).includes(workerHelperImage));
-  assert.ok(docs.slice(rollback).includes('in-falcone-alpha-workflow-migrate-df048b7ba63e'));
+  assert.ok(docs.slice(rollback).includes(previousBetaEngineImage));
+  assert.ok(docs.slice(rollback).includes('in-falcone-alpha-workflow-migrate-2f787f90648e'));
+  assert.equal(staging.text.includes(previousBetaEngineImage.split('@')[1]), false);
   assert.equal(docs.includes('in-falcone-alpha-workflow-migrate-d68c5a93f3b5'), false);
 });
 
-// SHA-256 of each rendered document before the engine of commit 2f787f90648e (#196).
+// SHA-256 of each rendered document before the engine of commit 2f787f90648e (#196);
+// the engine of commit c12f4ac88e43 (#201) keeps the same bytes.
 // The worker and the Functions workloads must not restart, so their bytes must not change.
 const unchanged = {
   'Deployment/falcone-bbx-alpha-functions-pool-beta': '8814de5272345f1155b8046176f95bbb43d230f93a6dfb86e90e3e00b4968148',
