@@ -1,9 +1,13 @@
 {{/* Functions also consume engineImage as a Node script runtime. Keep that pin
-unchanged; only workflow workloads and migration opt into betaEngineImage. */}}
+unchanged; only the workflow engine and migration opt into betaEngineImage.
+The worker's init keeps workerHelperImage so an engine upgrade does not restart it. */}}
 {{- define "in-falcone.alphaWorkflow.engineImage" -}}
 ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:9e951e3fdb6f90ca2890f7ccdbd6297910639ee4c4969101964924f4e2a36a68
 {{- end -}}
 {{- define "in-falcone.alphaWorkflow.betaEngineImage" -}}
+ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:241d0e02546c5f6eb858cf6fa47da4b767e45ff2e5eda16c10f76c630208d748
+{{- end -}}
+{{- define "in-falcone.alphaWorkflow.workerHelperImage" -}}
 ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:1fefafd141b6d029f1fa0b5a3880f702877590b7ab2728bbe24bd0ccde78f039
 {{- end -}}
 {{- define "in-falcone.alphaWorkflow.workerImage" -}}
