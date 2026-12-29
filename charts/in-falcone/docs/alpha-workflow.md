@@ -68,9 +68,12 @@ does not hold back executor rollouts. Its init combines the engine public
 certificate and existing OpenBao CA into a public CA bundle. It receives no engine TLS private key. The engine's `tls-terminator` mounts
 `/scripts/tls-terminator.mjs` from `in-falcone-alpha-workflow-relay`, independently
 of the roles ConfigMap. It forwards HTTPS :8443 to the engine on loopback :8080.
-Engine and worker are ordinary single-replica Deployments in wave 6, with no Helm
-or Argo hooks, and use HTTP `/readyz` health probes. Engine readiness includes the
-pinned implementation's real PostgreSQL/runtime-role/schema check.
+Engine and worker are ordinary Deployments in wave 6, with no Helm or Argo hooks,
+and use HTTP `/readyz` health probes. The engine defaults to two replicas with
+RollingUpdate; the original worker remains one replica with Recreate. Engine
+readiness includes the pinned implementation's real PostgreSQL/runtime-role/schema
+check. See [RC1 rolling updates](rc1-rolling-updates.md) for replica-one rollback,
+connection budgets and capacity.
 
 Wave **5 runs #121's proof seed** (`in-falcone-alpha-proof-seed`).
 The seed must be a **Sync-phase resource or Sync hook** in wave 5, after both

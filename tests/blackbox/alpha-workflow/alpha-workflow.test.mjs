@@ -94,9 +94,10 @@ test('the older engine stays only in the worker init and the previous one only a
 
 // SHA-256 of each rendered document before the engine of commit 2f787f90648e (#196);
 // the engine of commit c12f4ac88e43 (#201) keeps the same bytes.
-// The worker and the Functions workloads must not restart, so their bytes must not change.
+// The original worker and alpha Functions pool must retain their bytes. #204 intentionally
+// rolls the named Functions pools; their current bytes are recorded separately below.
 const unchanged = {
-  'Deployment/falcone-bbx-alpha-functions-pool-beta': '8814de5272345f1155b8046176f95bbb43d230f93a6dfb86e90e3e00b4968148',
+  'Deployment/falcone-bbx-alpha-functions-pool-beta': '82dd8c01f28b5feca440a4fa1fb70928124fd39b6e82de748cd757b17dfdaa90',
   'Deployment/falcone-bbx-alpha-functions': 'd1de6dd8e2a4d77331b409c940fdabe5327640903e20065a3402bd3eb491b1d9',
   'Deployment/falcone-bbx-alpha-workflow-worker': '685a34c017210d5dfa1c63a451c0ed17e2320f3319ca7a75c3813a1f290a2969',
   'Job/in-falcone-alpha-functions-pools-registration': 'bb315f902243f7daf77d32872ad73015e78797e0079e4b62a6aecc7a958b2bfe',
@@ -110,7 +111,7 @@ const functionsWorker = digest => `docker.io/gntik/falcone-serverless-worker@sha
 const recordedFunctionsWorker = functionsWorker('8b6aef81f474791785dcca3068892d7563e21957f200635aaed4bcfc0a7a42c3');
 const currentFunctionsWorker = functionsWorker('4ff5fd476885e10de0ccc4cfce266db100a8854b6121d2adfeb29b766dc16630');
 
-test('the worker Deployment and every Functions workload render byte for byte as before, but for the Functions worker image', () => {
+test('the original worker and alpha pool keep their bytes; named pools include the RC1 rollout settings', () => {
   assert.equal(staging.text.includes(recordedFunctionsWorker), false);
   assert.deepEqual(unchangedHashes(), unchanged);
 });

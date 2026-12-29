@@ -160,7 +160,9 @@ metadata:
   labels: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
 spec:
   replicas: 1
-  strategy: {type: Recreate}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
   selector:
     matchLabels: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
   template:
@@ -172,7 +174,8 @@ spec:
       serviceAccountName: {{ $pool.base }}
       automountServiceAccountToken: false
       enableServiceLinks: false
-      terminationGracePeriodSeconds: 35
+      # Worker preStop (70s), then native sidecar preStop (70s), plus exit margin.
+      terminationGracePeriodSeconds: 160
       hostAliases:
         - ip: 127.0.0.1
           hostnames: [{{ $relay | quote }}]
@@ -182,6 +185,9 @@ spec:
           restartPolicy: Always
           image: {{ include "in-falcone.alphaWorkflow.engineImage" $ }}
           command: [node, /settings/relay.mjs]
+          lifecycle:
+            preStop:
+              exec: {command: [node, -e, "setTimeout(() => {}, 70000)"]}
           securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
           startupProbe:
             exec: {command: [node, -e, "const n=require('node:net'); const s=n.connect(8443,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));"]}
@@ -259,6 +265,11 @@ spec:
           image: {{ include "in-falcone.alphaFunctions.workerImage" $ }}
           imagePullPolicy: IfNotPresent
           args: [serve, /etc/falcone/worker/worker.toml]
+          # Kubelet sleep avoids depending on a shell in the worker image.
+          # Keep serving during endpoint withdrawal and let a 60s call finish before SIGTERM.
+          lifecycle:
+            preStop:
+              sleep: {seconds: 70}
           ports: [{name: execute, containerPort: 8080}, {name: probes, containerPort: 8081}]
           securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
           # Prepared components persist in cache; pod storage limits must cover all disk emptyDirs plus layers and logs.

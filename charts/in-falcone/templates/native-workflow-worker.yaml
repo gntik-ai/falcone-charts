@@ -51,8 +51,14 @@ metadata:
   name: {{ $name }}
   annotations: {argocd.argoproj.io/sync-wave: "6"}
 spec:
-  replicas: 1
+  replicas: {{ .Values.global.nativeWorkflowWorker.replicas }}
+  {{- if eq (int .Values.global.nativeWorkflowWorker.replicas) 2 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  {{- else }}
   strategy: {type: Recreate}
+  {{- end }}
   selector:
     matchLabels: {app.kubernetes.io/name: native-workflow-worker, app.kubernetes.io/instance: {{ .Release.Name }}}
   template:
@@ -67,8 +73,18 @@ spec:
       serviceAccountName: {{ $name }}
       automountServiceAccountToken: false
       enableServiceLinks: false
+      {{- if eq (int .Values.global.nativeWorkflowWorker.replicas) 2 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {app.kubernetes.io/name: native-workflow-worker, app.kubernetes.io/instance: {{ .Release.Name }}}
+      {{- end }}
       # Longer than NATIVE_WORKER_GRACE_MS, so running steps can finish.
-      terminationGracePeriodSeconds: 75
+      terminationGracePeriodSeconds: {{ ternary 105 75 (eq (int .Values.global.nativeWorkflowWorker.replicas) 2) }}
       {{- include "in-falcone.imagePullSecrets" . | nindent 6 }}
       securityContext:
         runAsNonRoot: true
@@ -104,7 +120,7 @@ spec:
             - {name: NATIVE_WORKER_INVOKE_URL, value: "http://{{ .Release.Name }}-control-plane:8080"}
             - {name: NATIVE_WORKER_INVOKE_AUDIENCE, value: {{ $identity.invokeAudience | quote }}}
             - {name: NATIVE_WORKER_CONFIG_FILE, value: /config/native.json}
-            - {name: NATIVE_WORKER_GRACE_MS, value: "60000"}
+            - {name: NATIVE_WORKER_GRACE_MS, value: {{ ternary "90000" "60000" (eq (int .Values.global.nativeWorkflowWorker.replicas) 2) | quote }}}
             - {name: WORKER_HEALTH_PORT, value: "8080"}
             - {name: NODE_EXTRA_CA_CERTS, value: /engine-tls/tls.crt}
             - {name: PGHOST, value: {{ tpl $database.connection.host . | quote }}}

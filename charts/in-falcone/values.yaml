@@ -40,6 +40,8 @@ global:
   # workflow-worker image). Needs alphaBootstrap (the native engine); refused in production.
   nativeWorkflowWorker:
     enabled: false
+    # Set to 1 for the Recreate rollback path.
+    replicas: 2
     # Mail settings of the email.send step. The password is never a value: when enabled, the worker
     # mounts it from the OpenBao record alpha/workflow/email, which the administrator enters.
     email:
@@ -50,6 +52,8 @@ global:
       username: ""
       from: ""
   alphaWorkflow:
+    # Set to 1 for the Recreate rollback path.
+    engineReplicas: 2
     idsConfigMap: in-falcone-alpha-proof-ids
   # Non-production alpha credentials and workflow identities; never enable in production.
   alphaBootstrap:

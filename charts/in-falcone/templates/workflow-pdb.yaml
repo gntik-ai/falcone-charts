@@ -1,0 +1,23 @@
+{{- if and (eq (include "openbao.alpha.enabled" .) "true") (eq (int .Values.global.alphaWorkflow.engineReplicas) 2) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-alpha-workflow-engine
+  annotations: {argocd.argoproj.io/sync-wave: "6"}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {workflow.falcone.io/alpha: "true", workflow.falcone.io/role: engine}
+{{- end }}
+{{- if and (eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true") (eq (int .Values.global.nativeWorkflowWorker.replicas) 2) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-native-workflow-worker
+  annotations: {argocd.argoproj.io/sync-wave: "6"}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: native-workflow-worker, app.kubernetes.io/instance: {{ .Release.Name }}}
+{{- end }}
