@@ -51,6 +51,7 @@ test('Argo CD staging enables the worker; standalone staging and chart defaults 
     'ExternalSecret/native-workflow-worker-public',
     key(roleJobOf(enabled.objects)),
     `NetworkPolicy/${native}`,
+    `PodDisruptionBudget/${native}`,
     `ServiceAccount/${native}`,
   ].sort());
   const changed = enabled.objects.filter(o => before.has(key(o)) && JSON.stringify(o) !== JSON.stringify(before.get(key(o)))).map(key).sort();

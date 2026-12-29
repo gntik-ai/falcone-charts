@@ -125,8 +125,15 @@ metadata:
   annotations: {argocd.argoproj.io/sync-wave: "6"}
   labels: {workflow.falcone.io/alpha: "true"}
 spec:
+  {{- if and (eq $role "engine") (eq (int $.Values.global.alphaWorkflow.engineReplicas) 2) }}
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  {{- else }}
   replicas: 1
   strategy: {type: Recreate}
+  {{- end }}
   selector:
     matchLabels: {workflow.falcone.io/alpha: "true", workflow.falcone.io/role: {{ $role }}}
   template:
@@ -141,6 +148,16 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
+      {{- if and (eq $role "engine") (eq (int $.Values.global.alphaWorkflow.engineReplicas) 2) }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {workflow.falcone.io/alpha: "true", workflow.falcone.io/role: engine}
+      {{- end }}
       {{- include "in-falcone.imagePullSecrets" $ | nindent 6 }}
       securityContext:
         runAsNonRoot: true
@@ -193,7 +210,8 @@ spec:
                   key: value
             - {name: FW_ROLE, value: engine}
             - {name: FW_CONFIG_VERSION, value: "1"}
-            - {name: FW_DB_BUDGET_TOTAL, value: "14"}
+            # 10 connections per engine, including the surge, plus 2 recovery + 2 migration.
+            - {name: FW_DB_BUDGET_TOTAL, value: {{ ternary "34" "14" (eq (int $.Values.global.alphaWorkflow.engineReplicas) 2) | quote }}}
             - {name: FW_KAFKA_BROKERS, value: "unused-in-alpha.invalid:9092"}
             - {name: FWA_ENGINE_CONFIG_FILE, value: /config/engine.json}
             {{- else }}

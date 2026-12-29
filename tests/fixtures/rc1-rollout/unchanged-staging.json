@@ -1,0 +1,13 @@
+{
+  "NetworkPolicy/falcone-bbx-alpha-functions": "47ac3533e6deccff64801e24d76a8d3e905b4eeeaaba51e2eb0ba5d1a55fdc65",
+  "ServiceAccount/in-falcone-alpha-functions-ca-publisher": "53dec477b75cd1c1e92c17577a5af31e35f4b2035c665e17ea10b44f38f9be06",
+  "ServiceAccount/falcone-bbx-alpha-functions": "b8d0587b54b96b3fb69a5773e04c08cb30f9e7066152f094a391c0de4bd283be",
+  "ConfigMap/in-falcone-alpha-functions-settings": "5d34eef273465744b4cda9d873d4fe34c4b45e87ac2ffd45ed11f8bf6fa2b4fe",
+  "Role/in-falcone-alpha-functions-ca-publisher": "6bf8375beec49d9c6019270afc2f56ea345d82545b52693fa14f0afbbafb39b1",
+  "RoleBinding/in-falcone-alpha-functions-ca-publisher": "08efc8a3adf2d3f2a97cd7cedc984b92975a62224d52fe6d220049a829e5598b",
+  "Service/falcone-bbx-alpha-functions": "604b6f55d80ccf9ae55d5025578d867cc24ca643a991dea97a0b8151229a9475",
+  "Deployment/falcone-bbx-alpha-functions": "59e27e30ad2a956971db153b41f3d324982238b42940462791adcadd201374ac",
+  "Deployment/falcone-bbx-alpha-workflow-worker": "685a34c017210d5dfa1c63a451c0ed17e2320f3319ca7a75c3813a1f290a2969",
+  "Job/in-falcone-alpha-functions-ca-publisher": "74dc568a4cbdb5d1c548f57302ee8ef1ccc20c230d0a9d5e88fafa5cb0a0b727",
+  "Certificate/in-falcone-alpha-functions-relay-tls": "78da9f6089b104c254e0048ec17a457585a46255d24b0e828b55750bf252ef33"
+}

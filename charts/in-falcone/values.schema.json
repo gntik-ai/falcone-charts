@@ -371,12 +371,16 @@
         "alphaWorkflow": {
           "type": "object",
           "additionalProperties": false,
-          "properties": { "idsConfigMap": { "type": "string" } }
+          "properties": {
+            "idsConfigMap": { "type": "string" },
+            "engineReplicas": { "type": "integer", "enum": [1, 2] }
+          }
         },
         "nativeWorkflowWorker": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "replicas": { "type": "integer", "enum": [1, 2] },
             "enabled": { "type": "boolean" },
             "email": {
               "type": "object",

@@ -167,14 +167,16 @@ order: seed (wave 1), ExternalSecrets, settings and network policy (2), workspac
    activates the Function once: the engine's worker serves its own workspace,
    the native worker the other.
 
-The pod has 75 seconds to stop, and the worker 60 seconds
-(`NATIVE_WORKER_GRACE_MS`) to finish running steps. Startup and liveness restart
+With two replicas, the pod has 105 seconds to stop and the worker 90 seconds
+(`NATIVE_WORKER_GRACE_MS`) to finish running steps, including a 60-second Function
+call and its response. The one-replica rollback keeps the previous 75/60 seconds. Startup and liveness restart
 it after the engine certificate or its signing key has rotated.
 
 ## Beta limitations
 
 * falcone staging only; no production use.
-* One replica, `Recreate`: tasks wait while it restarts.
+* Two replicas with `RollingUpdate` by default; `global.nativeWorkflowWorker.replicas=1`
+  restores the one-replica `Recreate` behavior. See [RC1 rollout](rc1-rolling-updates.md).
 * `storage.put`, `storage.get`, `events.publish` and `db.query` on MongoDB are
   claimed but fail with `CAPABILITY_UNAVAILABLE`, as is `email.send` without the
   mail settings above. PostgreSQL `db.query` works.

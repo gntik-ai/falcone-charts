@@ -10,6 +10,9 @@ Falcone's native workflow worker (beta, non-production, off by default): image
 pins, staging enablement, credentials, task ownership, verification and rollback
 are in the [native workflow worker runbook](docs/native-workflow-worker.md).
 
+RC1 staging availability, source compatibility findings, additional update capacity
+and rollback values are in the [rolling update runbook](docs/rc1-rolling-updates.md).
+
 Operational guidance for Temporal bootstrap lifecycle, readiness, fail-forward
 recovery, and admin-tools image migration is in the [Temporal bootstrap
 readiness runbook](docs/temporal-bootstrap-readiness.md).
