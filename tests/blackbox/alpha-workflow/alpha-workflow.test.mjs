@@ -100,7 +100,14 @@ const unchanged = {
   'function-build-upload-tls': '425143cd7d732857867de6f6cd977b7004d05d1bed27be21f496e870441a1f4a',
 };
 
-test('the worker Deployment and every Functions workload render byte for byte as before', () => {
+// #200 moves the Functions pools from worker 0.2.2 to 0.2.3. Only that reference may differ from the
+// recorded bytes, so it is put back before hashing.
+const functionsWorker = digest => `docker.io/gntik/falcone-serverless-worker@sha256:${digest}`;
+const recordedFunctionsWorker = functionsWorker('8b6aef81f474791785dcca3068892d7563e21957f200635aaed4bcfc0a7a42c3');
+const currentFunctionsWorker = functionsWorker('4ff5fd476885e10de0ccc4cfce266db100a8854b6121d2adfeb29b766dc16630');
+
+test('the worker Deployment and every Functions workload render byte for byte as before, but for the Functions worker image', () => {
+  assert.equal(staging.text.includes(recordedFunctionsWorker), false);
   assert.deepEqual(unchangedHashes(), unchanged);
 });
 
@@ -113,7 +120,8 @@ function unchangedHashes() {
     const matches = documents.filter(d => d.split('\n').includes(`kind: ${kind}`) && d.split('\n').includes(`  name: ${metadata.name}`));
     assert.equal(matches.length, 1, `${kind}/${metadata.name}`);
     // The registration Job follows the control-plane release, which changes on its own.
-    return [`${kind}/${metadata.name}`, sha256(matches[0].replaceAll(controlPlaneImage, 'CONTROL_PLANE_IMAGE'))];
+    return [`${kind}/${metadata.name}`, sha256(matches[0].replaceAll(controlPlaneImage, 'CONTROL_PLANE_IMAGE')
+      .replaceAll(currentFunctionsWorker, recordedFunctionsWorker))];
   }));
   // The control-plane's Functions relay uses the Functions pin; the rest of that Deployment is not Functions'.
   const relay = allContainers(objects).find(({container}) => container.name === 'function-build-upload-tls').container;

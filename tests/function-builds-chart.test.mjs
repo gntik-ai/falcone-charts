@@ -9,7 +9,7 @@ import {createHash} from 'node:crypto';
 import {render, run, umbrellaChart} from './blackbox/fixtures/blackbox.mjs';
 
 const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
-const image = 'ghcr.io/gntik-ai/falcone-function-builder@sha256:69f58d3ac668f552f3ca511f24005bacc29448cd668de81bd68b25e3d3f93fe4';
+const image = 'ghcr.io/gntik-ai/falcone-function-builder@sha256:80cb40a0a0ff145eee76ef212d3eab0e0f17de211201b5bcc76b4da7aed23b1d';
 const enabled = ['--set', 'global.functionBuilds.enabled=true', '--set', `global.functionBuilds.builderImage=${image}`, '--set', 'global.functionBuilds.testers[0]=named-tester'];
 const off = render(umbrellaChart, [...args, '--set', 'global.functionBuilds.enabled=false']);
 const on = render(umbrellaChart, args);
@@ -17,6 +17,10 @@ const namespace = 'falcone-bbx-function-builds';
 const scoped = on.objects.filter(o => o.metadata.namespace === namespace);
 const cp = on.objects.find(o => o.kind === 'Deployment' && o.spec.template.spec.containers.some(c => c.name === 'control-plane'));
 
+test('staging pins the builder by digest, with no tag', () => {
+  const container = cp.spec.template.spec.containers.find(c => c.name === 'control-plane');
+  assert.equal(container.env.find(e => e.name === 'FUNCTIONS_BUILDER_IMAGE').value, image);
+});
 test('disabled builds remove build resources and settings', () => {
   assert.equal(render(umbrellaChart, [...args, '--set', 'global.functionBuilds.enabled=false']).text, off.text);
   assert.equal(off.objects.some(o => o.metadata.name.includes('function-build')), false);
@@ -83,11 +87,11 @@ test('tag images, production, non-staging, missing alpha and excessive concurren
   ]) assert.notEqual(run('helm', ['template', 'falcone-bbx', umbrellaChart, ...args, ...enabled, ...extra]).status, 0);
 });
 test('the previous builder digest remains only as the documented way back', () => {
-  const previous = 'sha256:5c07938d6df33783db20cf72d786b4876c24c6f2701e1da36d5987390f855508';
+  const previous = 'sha256:69f58d3ac668f552f3ca511f24005bacc29448cd668de81bd68b25e3d3f93fe4';
   assert.equal(on.text.includes(previous), false);
   const docs = readFileSync(resolve(umbrellaChart, 'docs/alpha-functions.md'), 'utf8');
   assert.equal(docs.split(previous).length, 2);
-  assert.ok(docs.indexOf(previous) > docs.indexOf('Rollback to the previous builder'));
+  assert.ok(docs.indexOf(previous) > docs.indexOf('| Image | New | Way back |'));
 });
 test('documentation explicitly limits the beta', () => {
   const docs = readFileSync(resolve(umbrellaChart, 'docs/alpha-functions.md'), 'utf8');
