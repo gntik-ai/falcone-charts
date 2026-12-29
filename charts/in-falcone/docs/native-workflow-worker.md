@@ -78,6 +78,54 @@ With plain Helm, an upgrade also runs the seed as the ordinary Job
 after the workloads are ready. A fresh install has no initialized OpenBao: install
 with the worker off, then enable it with an upgrade.
 
+## Email (`email.send`, #194)
+
+`global.nativeWorkflowWorker.email` holds the mail settings. It is off by
+default, and takes effect only where the worker is on.
+
+| Value | Worker variable | falcone-staging |
+| --- | --- | --- |
+| `enabled` | — | `true` |
+| `host` | `FLOW_SMTP_HOST` | `smtp.resend.com` |
+| `port` | `FLOW_SMTP_PORT` | `465` |
+| `security` (`tls` or `starttls`) | `FLOW_SMTP_SECURITY` | `tls` |
+| `username` | `FLOW_SMTP_USERNAME` | `resend` |
+| `from` | `FLOW_SMTP_FROM` | `falcone@gntik.ai` |
+
+The schema refuses `enabled: true` without `host` or `from`, any other
+`security`, and any password field. `values/staging.yaml` sets these values;
+the worker itself is on only with `values/staging-argocd.yaml`. Changing a
+setting changes the `checksum/mail-settings` pod annotation, so the sync
+restarts the worker.
+
+### Password
+
+The password is property `password` of the OpenBao record
+`secret/alpha/workflow/email`. The administrator enters it; the bootstrap never
+creates, generates or overwrites this record. ExternalSecret
+`native-workflow-worker-email` copies it into Secret
+`in-falcone-native-workflow-worker-email`, which only the native worker mounts.
+It is read from the file named by `FLOW_SMTP_PASSWORD_FILE`
+(`/email/password`), never from an environment value.
+
+**Before the sync that enables email:** enter the password in OpenBao. The mount
+is required, so without the Secret the new worker pod does not start, and
+because the Deployment is `Recreate`, no native worker runs meanwhile. No other
+step comes first: a normal (full) Argo CD sync runs the seed Job (Sync hook,
+wave 1), which writes the `alpha-workflow` policy with the read path for this
+record, before the ExternalSecret (wave 2) and the worker (wave 6). A selective
+sync does not run hooks, so do not use one for this change.
+
+The Secret first appears during that sync, when ExternalSecret
+`native-workflow-worker-email` becomes `Ready`. Check it before the worker
+restarts: Argo CD's `ExternalSecret` health check holds the sync at wave 2 while
+it is not `Ready`, so the wave 6 worker is then left as it was.
+
+**Replacing the password:** update the property in OpenBao, wait for the
+ExternalSecret to refresh (`eso.refreshInterval`, `1h` by default), then restart
+the worker (`kubectl rollout restart deployment/<release>-native-workflow-worker`).
+The worker reads the password once at start.
+
 ## Database role
 
 The workspace-data-roles Job (Argo wave 3) creates `falcone_service` and
@@ -105,7 +153,8 @@ The administrator syncs falcone-staging after the change that enables it. Argo
 order: seed (wave 1), ExternalSecrets, settings and network policy (2), workspace-data-roles Job (3), native role Job
 (4), engine and worker Deployments (6). Then:
 
-1. The role Job is complete and the three ExternalSecrets are `Ready`.
+1. The role Job is complete and the three ExternalSecrets are `Ready` (four
+   with email, as on falcone-staging).
 2. The `<release>-native-workflow-worker` Deployment is Ready. Its `/readyz`
    readiness probe and its `live` probe (which calls `/livez`) pass.
 3. The worker logs no authentication refusal from the engine, and the engine's
@@ -126,12 +175,15 @@ it after the engine certificate or its signing key has rotated.
 
 * falcone staging only; no production use.
 * One replica, `Recreate`: tasks wait while it restarts.
-* `storage.put`, `storage.get`, `events.publish`, `email.send` and `db.query` on
-  MongoDB are claimed but fail with `CAPABILITY_UNAVAILABLE`. PostgreSQL
-  `db.query` works.
+* `storage.put`, `storage.get`, `events.publish` and `db.query` on MongoDB are
+  claimed but fail with `CAPABILITY_UNAVAILABLE`, as is `email.send` without the
+  mail settings above. PostgreSQL `db.query` works.
 * Outbound HTTP reaches public addresses only.
 
 ## Rollback
+
+To turn off email only, set `global.nativeWorkflowWorker.email.enabled=false` in
+`values/staging.yaml` and sync with pruning. The OpenBao record stays, unused.
 
 Set `global.nativeWorkflowWorker.enabled=false` (remove the block that enabled
 it) and sync with pruning. The Deployment, ServiceAccount, NetworkPolicy,

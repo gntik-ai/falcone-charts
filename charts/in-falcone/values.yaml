@@ -40,6 +40,15 @@ global:
   # workflow-worker image). Needs alphaBootstrap (the native engine); refused in production.
   nativeWorkflowWorker:
     enabled: false
+    # Mail settings of the email.send step. The password is never a value: when enabled, the worker
+    # mounts it from the OpenBao record alpha/workflow/email, which the administrator enters.
+    email:
+      enabled: false
+      host: ""
+      port: 465
+      security: tls # tls or starttls
+      username: ""
+      from: ""
   alphaWorkflow:
     idsConfigMap: in-falcone-alpha-proof-ids
   # Non-production alpha credentials and workflow identities; never enable in production.

@@ -54,7 +54,10 @@ spec:
 
 {{- if eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true" }}
 {{- /* target suffix, record, property: the worker gets only the private key, its verifiers only the public one. */}}
-{{- range $target := list (list "" "native-worker" "private-key") (list "-public" "native-worker" "public-key") (list "-db" "native-worker-db" "value") }}
+{{- $targets := list (list "" "native-worker" "private-key") (list "-public" "native-worker" "public-key") (list "-db" "native-worker-db" "value") }}
+{{- /* The mail password is entered by the administrator; the bootstrap never writes this record. */}}
+{{- if eq (include "in-falcone.nativeWorkflowWorker.email.enabled" .) "true" }}{{- $targets = append $targets (list "-email" "email" "password") }}{{- end }}
+{{- range $target := $targets }}
 ---
 apiVersion: external-secrets.io/v1beta1
 kind: ExternalSecret

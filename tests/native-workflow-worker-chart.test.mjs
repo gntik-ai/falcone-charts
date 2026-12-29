@@ -47,6 +47,7 @@ test('Argo CD staging enables the worker; standalone staging and chart defaults 
     `Deployment/${native}`,
     'ExternalSecret/native-workflow-worker',
     'ExternalSecret/native-workflow-worker-db',
+    'ExternalSecret/native-workflow-worker-email',
     'ExternalSecret/native-workflow-worker-public',
     key(roleJobOf(enabled.objects)),
     `NetworkPolicy/${native}`,
@@ -332,5 +333,105 @@ test('the role reads the worker tables, connects to workspace databases and can 
     sql(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`, 'postgres');
     if (!hadRole) sql('DROP ROLE IF EXISTS falcone_native_worker', 'postgres');
     for (const role of createdDataRoles) sql(`DROP ROLE IF EXISTS ${role}`, 'postgres');
+  }
+});
+
+const stagingOnlyFiles = ['-f', resolve(umbrellaChart, 'values/staging.yaml')];
+const mailOff = ['--set', 'global.nativeWorkflowWorker.email.enabled=false'];
+const mailVariables = {
+  FLOW_SMTP_HOST: 'smtp.resend.com', FLOW_SMTP_PORT: '465', FLOW_SMTP_SECURITY: 'tls',
+  FLOW_SMTP_USERNAME: 'resend', FLOW_SMTP_FROM: 'falcone@gntik.ai', FLOW_SMTP_PASSWORD_FILE: '/email/password',
+};
+const mailSecret = 'in-falcone-native-workflow-worker-email';
+const mailPath = 'secret/data/alpha/workflow/email"';
+const podSpecOf = o => o.kind === 'CronJob' ? o.spec.jobTemplate.spec.template.spec : o.spec?.template?.spec;
+
+test('staging gives the worker the mail settings and the password as a read-only file', () => {
+  const variables = Object.fromEntries(worker.env.filter(e => e.name.startsWith('FLOW_SMTP_')).map(e => {
+    assert.equal(e.valueFrom, undefined, e.name);
+    return [e.name, e.value];
+  }));
+  assert.deepEqual(variables, mailVariables);
+  const mount = worker.volumeMounts.find(m => env.FLOW_SMTP_PASSWORD_FILE.value === `${m.mountPath}/password`);
+  assert.equal(mount.readOnly, true);
+  const volume = pod.volumes.find(v => v.name === mount.name);
+  // Required, not optional: the password is stored before delivery.
+  assert.deepEqual(volume.secret, { secretName: mailSecret, defaultMode: 0o440, items: [{ key: 'password', path: 'password' }] });
+  const external = externalSecrets.get(mailSecret);
+  assert.equal(external.metadata.name, 'native-workflow-worker-email');
+  assert.deepEqual(external.spec.data, [{ secretKey: 'password', remoteRef: { key: 'alpha/workflow/email', property: 'password' } }]);
+  const form = name => {
+    const { data, target, ...rest } = find(enabled.objects, 'ExternalSecret', name).spec;
+    return { ...rest, creationPolicy: target.creationPolicy, deletionPolicy: target.deletionPolicy };
+  };
+  assert.deepEqual(form('native-workflow-worker-email'), form('native-workflow-worker-db'));
+});
+
+test('email adds one ExternalSecret and one read path, and only the native worker uses the Secret', () => {
+  const without = render(umbrellaChart, [...valuesFiles, ...mailOff]);
+  assert.doesNotMatch(without.text, /FLOW_SMTP_|workflow-worker-email|alpha\/workflow\/email|checksum\/mail-settings/);
+  const before = new Map(without.objects.map(o => [key(o), o]));
+  assert.deepEqual(enabled.objects.filter(o => !before.has(key(o))).map(key), ['ExternalSecret/native-workflow-worker-email']);
+  assert.equal(enabled.objects.length, without.objects.length + 1);
+  assert.deepEqual(enabled.objects.filter(o => before.has(key(o)) && JSON.stringify(o) !== JSON.stringify(before.get(key(o)))).map(key).sort(), [
+    'ConfigMap/openbao-policy-function-invocation',
+    `Deployment/${native}`,
+    'Job/openbao-function-invocation-seed',
+  ]);
+  const policyOf = objects => find(objects, 'ConfigMap', 'openbao-policy-function-invocation').data['alpha-workflow.hcl'];
+  const pathsOf = objects => policyOf(objects).match(/^path "[^"]+"/gm);
+  assert.deepEqual(pathsOf(enabled.objects).filter(p => !pathsOf(without.objects).includes(p)), [`path "${mailPath}`]);
+  assert.equal(pathsOf(enabled.objects).length, pathsOf(without.objects).length + 1);
+  assert.ok(policyOf(enabled.objects).includes(`path "${mailPath} {\n  capabilities = ["read"]\n}`));
+  const users = enabled.objects.filter(o => JSON.stringify(podSpecOf(o) ?? {}).includes(mailSecret)).map(key);
+  assert.deepEqual(users, [`Deployment/${native}`]);
+});
+
+test('the bootstrap never writes the mail record, and no render holds a password', () => {
+  const scripts = find(enabled.objects, 'Job', 'openbao-function-invocation-seed').spec.template.spec.containers
+    .map(c => c.args[0]).join('\n');
+  // Its only mention is the read path of the policy.
+  assert.equal(scripts.split('alpha/workflow/email').length - 1, 1);
+  assert.ok(scripts.includes(`path "secret/data/alpha/workflow/email"`));
+  for (const list of scripts.match(/for record in [^\n]*; do/g)) assert.doesNotMatch(list, /\bemail\b/);
+  for (const object of enabled.objects.filter(o => o.kind === 'Secret')) {
+    assert.notEqual(object.metadata.name, mailSecret);
+  }
+  assert.doesNotMatch(enabled.text, /FLOW_SMTP_PASSWORD(?!_FILE)/);
+});
+
+test('default values and standalone staging render no mail object', () => {
+  const defaults = run('helm', ['template', 'falcone-bbx', umbrellaChart]);
+  assertSuccess(defaults, 'default render');
+  for (const text of [defaults.stdout, render(umbrellaChart, stagingOnlyFiles).text]) {
+    assert.doesNotMatch(text, /FLOW_SMTP_|workflow-worker-email|alpha\/workflow\/email|checksum\/mail-settings/);
+  }
+});
+
+test('a changed mail setting changes the worker pod template annotation', () => {
+  const annotationOf = objects => find(objects, 'Deployment', native).spec.template.metadata.annotations['checksum/mail-settings'];
+  const original = annotationOf(enabled.objects);
+  assert.match(original, /^[0-9a-f]{64}$/);
+  for (const change of ['host=smtp.example.test', 'port=587', 'security=starttls', 'username=other', 'from=other@example.test']) {
+    const changed = render(umbrellaChart, [...valuesFiles, '--set', `global.nativeWorkflowWorker.email.${change}`]);
+    assert.notEqual(annotationOf(changed.objects), original, change);
+  }
+});
+
+test('the schema refuses incomplete mail settings, other security and any password', () => {
+  const email = 'global.nativeWorkflowWorker.email';
+  for (const [args, message] of [
+    [['--set', `${email}.enabled=true`, '--set', `${email}.from=a@example.test`], /email\/host/],
+    [['--set', `${email}.enabled=true`, '--set', `${email}.host=smtp.example.test`], /email\/from/],
+    [[...valuesFiles, '--set', `${email}.host=`], /email\/host/],
+    [[...valuesFiles, '--set', `${email}.from=`], /email\/from/],
+    [[...valuesFiles, '--set', `${email}.security=none`], /email\/security/],
+    [[...valuesFiles, '--set', `${email}.password=x`], /password/],
+    [[...valuesFiles, '--set', `${email}.passwordFile=/x`], /passwordFile/],
+    [['--set', `${email}.password=x`], /password/],
+  ]) {
+    const result = run('helm', ['template', 'falcone-bbx', umbrellaChart, ...args]);
+    assertFailure(result, args.join(' '));
+    assert.match(result.stderr, message, args.join(' '));
   }
 });

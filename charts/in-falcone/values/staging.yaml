@@ -23,6 +23,16 @@ global:
       workspaceId: 8f3a58db-6891-408e-b93e-83040d03a888
   alphaBootstrap:
     enabled: true
+  # email.send of the native workflow worker (#194). Takes effect only where the worker is on
+  # (values/staging-argocd.yaml). The password is in OpenBao, never here.
+  nativeWorkflowWorker:
+    email:
+      enabled: true
+      host: smtp.resend.com
+      port: 465
+      security: tls
+      username: resend
+      from: falcone@gntik.ai
   keycloakIssuerBaseUrl: https://iam.baas.musematic.ai
   keycloakJwksBaseUrl: http://falcone-keycloak:8080
   namespace: in-falcone-staging

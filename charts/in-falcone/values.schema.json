@@ -376,7 +376,26 @@
         "nativeWorkflowWorker": {
           "type": "object",
           "additionalProperties": false,
-          "properties": { "enabled": { "type": "boolean" } }
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "email": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "host": { "type": "string" },
+                "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                "security": { "type": "string", "enum": ["tls", "starttls"] },
+                "username": { "type": "string" },
+                "from": { "type": "string" }
+              },
+              "if": { "required": ["enabled"], "properties": { "enabled": { "const": true } } },
+              "then": {
+                "required": ["host", "from"],
+                "properties": { "host": { "minLength": 1 }, "from": { "minLength": 1 } }
+              }
+            }
+          }
         },
         "alphaBootstrap": {
           "type": "object",
