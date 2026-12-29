@@ -12,7 +12,7 @@ const source = readFileSync(resolve(umbrellaChart, 'charts/openbao/templates/_al
   .replaceAll('{{ include "in-falcone.nativeWorkflowWorker.records" . }}', '')
   .replace(' || [ "$record" = functions-component-signer ]', '');
 const seed = source.split('# Alpha bootstrap:')[1].split('{{- end }}')[0];
-const records = ['worker', 'facade', 'invoke-route', 'pg-migration', 'pg-runtime', 'dispatcher'];
+const records = ['worker', 'facade', 'invoke-route', 'pg-migration', 'pg-runtime', 'dispatcher', 'flow-trigger-key'];
 
 for (const mode of ['missing', 'existing', 'race', 'denied', 'incomplete', 'stale', 'failed']) {
   test(`alpha bootstrap preserves custody: ${mode}`, () => {
@@ -24,7 +24,7 @@ for (const mode of ['missing', 'existing', 'race', 'denied', 'incomplete', 'stal
 set -euo pipefail
 umask 077
 declare -A stored=() writes=()
-for record in worker facade invoke-route pg-migration pg-runtime dispatcher; do
+for record in worker facade invoke-route pg-migration pg-runtime dispatcher flow-trigger-key; do
   if [ "$MODE" = existing ] || [ "$MODE" = incomplete ]; then stored[$record]="$CANARY"; fi
 done
 bao() {
@@ -47,7 +47,7 @@ bao() {
   [ "$MODE" != race ] || return 1
 }
 if [ "$MODE" = stale ]; then
-  for record in worker facade invoke-route pg-migration pg-runtime dispatcher; do
+  for record in worker facade invoke-route pg-migration pg-runtime dispatcher flow-trigger-key; do
     command touch "$ALPHA_TEST_DIR/$record.generate" "$ALPHA_TEST_DIR/$record.ready" "$ALPHA_TEST_DIR/$record.stored"
   done
 fi
@@ -63,7 +63,7 @@ touch() {
       const body = 'alpha_dir=' + seed.split('alpha_dir=')[1];
       const rewritten = body.replace('/function-invocation/alpha', directory);
       const check = `
-for record in worker facade invoke-route pg-migration pg-runtime dispatcher; do
+for record in worker facade invoke-route pg-migration pg-runtime dispatcher flow-trigger-key; do
   [ "\${stored[$record]}" = "$CANARY" ]
   if [ "$MODE" = existing ]; then [ "\${writes[$record]:-0}" = 0 ];
   else [ "\${writes[$record]}" = 1 ]; fi
@@ -78,7 +78,7 @@ done
       assert.equal((result.stdout + result.stderr).includes(canary), false);
       assert.doesNotMatch(result.stdout + result.stderr, /BEGIN .*KEY|overwrite/);
       const lines = (result.stdout + result.stderr).trim().split('\n');
-      assert.ok(lines.every(line => /^secret\/alpha\/workflow\/(worker|facade|invoke-route|pg-migration|pg-runtime|dispatcher)( (incomplete|provisioning failed|generation failed))?$/.test(line)));
+      assert.ok(lines.every(line => /^secret\/alpha\/workflow\/(worker|facade|invoke-route|pg-migration|pg-runtime|dispatcher|flow-trigger-key)( (incomplete|provisioning failed|generation failed))?$/.test(line)));
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });
 }
@@ -97,7 +97,7 @@ for (const mode of ['missing', 'existing', 'failure']) {
 set -euo pipefail
 declare -A stored=() writes=()
 if [ "$MODE" = existing ]; then
-  for record in worker facade invoke-route pg-migration pg-runtime dispatcher; do stored[$record]=retained; done
+  for record in worker facade invoke-route pg-migration pg-runtime dispatcher flow-trigger-key; do stored[$record]=retained; done
 fi
 openssl() {
   case "$1" in
@@ -153,7 +153,7 @@ generator_pid=$!
 ` + body + `
 wait "$generator_pid"
 unset generator_pid
-for record in worker facade invoke-route pg-migration pg-runtime dispatcher; do
+for record in worker facade invoke-route pg-migration pg-runtime dispatcher flow-trigger-key; do
   [ "\${stored[$record]}" = retained ]
   if [ "$MODE" = existing ]; then
     [ "\${writes[$record]:-0}" = 0 ]
@@ -175,7 +175,7 @@ done
       } else assertSuccess(result, 'two real generator/seed handshakes');
       assert.doesNotMatch(result.stdout + result.stderr, /placeholder|0{64}|BEGIN .*KEY/);
       assert.ok((result.stdout + result.stderr).trim().split('\n').every(line =>
-        /^secret\/alpha\/workflow\/(worker|facade|invoke-route|pg-migration|pg-runtime|dispatcher)( generation failed)?$/.test(line)));
+        /^secret\/alpha\/workflow\/(worker|facade|invoke-route|pg-migration|pg-runtime|dispatcher|flow-trigger-key)( generation failed)?$/.test(line)));
       for (const record of records) {
         for (const property of ['value', 'private-key', 'public-key']) {
           assert.equal(run('test', ['!', '-e', resolve(directory, `${record}.${property}`)]).status, 0,
@@ -224,9 +224,10 @@ test('alpha staging render, production exclusion, secret references and script s
   const stagingArgs = ['-f', resolve(umbrellaChart, 'values/staging.yaml'), '-f', resolve(umbrellaChart, 'values/staging-cluster.yaml'), '-f', resolve(umbrellaChart, 'values/staging-argocd.yaml')];
   const staging = render(umbrellaChart, stagingArgs);
   for (const record of records) {
-    const external = staging.objects.filter(o => o.kind === 'ExternalSecret' && o.metadata.name === `alpha-workflow-${record}`);
+    const prefix = record === 'flow-trigger-key' ? '' : 'alpha-workflow-';
+    const external = staging.objects.filter(o => o.kind === 'ExternalSecret' && o.metadata.name === `${prefix}${record}`);
     assert.equal(external.length, 1);
-    assert.equal(external[0].spec.target.name, `in-falcone-alpha-workflow-${record}`);
+    assert.equal(external[0].spec.target.name, `in-falcone-${prefix}${record}`);
     assert.deepEqual(external[0].spec.data.map(d => d.remoteRef.property), ['worker', 'facade'].includes(record) ? ['private-key', 'public-key'] : ['value']);
   }
   const seedJob = staging.objects.find(o => o.kind === 'Job' && o.metadata.name === 'openbao-function-invocation-seed');
@@ -247,7 +248,7 @@ test('alpha staging render, production exclusion, secret references and script s
   }
   const customRefresh = render(umbrellaChart, [...stagingArgs, '--set', 'eso.eso.refreshInterval=7m']);
   for (const record of records) {
-    assert.equal(customRefresh.objects.find(o => o.kind === 'ExternalSecret' && o.metadata.name === `alpha-workflow-${record}`).spec.refreshInterval, '7m');
+    assert.equal(customRefresh.objects.find(o => o.kind === 'ExternalSecret' && o.metadata.name === (record === 'flow-trigger-key' ? record : `alpha-workflow-${record}`)).spec.refreshInterval, '7m');
   }
   const install = render(umbrellaChart, ['--set', 'global.alphaBootstrap.enabled=true']);
   assert.ok(install.objects.find(o => o.kind === 'Job' && o.metadata.name === 'openbao-init').spec.template.spec.containers.some(c => c.name === 'alpha-key-generator'));

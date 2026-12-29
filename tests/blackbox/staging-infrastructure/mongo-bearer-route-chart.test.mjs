@@ -342,7 +342,7 @@ test('pre-verifier values resolve enforced defaults from the stored OIDC issuer'
   assert.equal(env.KEYCLOAK_ENFORCE_TENANT_AUDIENCE, 'true')
 })
 
-test('staging standalone routes preserve the recorded pre-980 routes except reviewed Mongo, Postgres, Keycloak and SSE repairs', () => {
+test('staging standalone routes preserve the recorded pre-980 routes except reviewed Mongo, Postgres, Keycloak, SSE and flow-hook changes', () => {
   const renderedStaging = run('helm', [
     'template', 'falcone', umbrellaChart, '--namespace', 'in-falcone-staging',
     '-f', `${umbrellaChart}/values/staging.yaml`,
@@ -359,7 +359,9 @@ test('staging standalone routes preserve the recorded pre-980 routes except revi
   const canonical = readFileSync(resolve(umbrellaChart, 'files/apisix/standalone/apisix.yaml'), 'utf8')
   const postgresData = canonical.match(/^  - id: "2005-data"\n[\s\S]*?(?=^  - id: "2006"\n)/gm)
   assert.equal(postgresData?.length, 1, 'only one reviewed Postgres data route may be added')
-  const withoutPostgresData = canonical.replace(postgresData[0], '')
+  const flowHooks = canonical.match(/^  # Public signed webhooks: the executor verifies the signature; no gateway trust\.\n  - id: "2019-flow-hooks"\n[\s\S]*?(?=^  # ---- Flows engine)/gm)
+  assert.equal(flowHooks?.length, 1, 'only one reviewed flow-hook route with its leading comment may be added')
+  const withoutAddedRoutes = canonical.replace(postgresData[0], '').replace(flowHooks[0], '')
   const recordedHash = readFileSync(resolve(repoRoot, 'tests/blackbox/fixtures/mongo-staging-routes.sha256'), 'utf8').split(' ')[0]
   const oldComment = '# falls through to the JWT route -> control-plane.'
   const currentComment = '# falls through to the JWT route (Mongo -> executor).'
@@ -372,9 +374,9 @@ test('staging standalone routes preserve the recorded pre-980 routes except revi
   assert.ok(canonical.includes(tenantAudience), 'canonical kind route must enforce the tenant audience')
   assert.equal(canonical.split(rootIdentity).length, 2, 'canonical identity must use root realm paths exactly once')
   assert.equal(baseline.split(oldIdentity).length, 2, 'recorded identity delta must be bounded to route 1002')
-  assert.equal(sha256(withoutPostgresData.replace(tenantAudience, '').replace(credentialRemoval, '').replace(currentComment, oldComment)
+  assert.equal(sha256(withoutAddedRoutes.replace(tenantAudience, '').replace(credentialRemoval, '').replace(currentComment, oldComment)
     .replace(rootIdentity, oldIdentity)), recordedHash,
-    'canonical snapshot permits only reviewed Mongo deltas, Postgres data route and root-path Keycloak repair')
+    'canonical snapshot permits only reviewed Mongo deltas, Postgres data route, flow-hook route and root-path Keycloak repair')
   const current = canonical
     .replaceAll('.falcone.svc.cluster.local', '.in-falcone-staging.svc.cluster.local')
     .replaceAll('issuer_base_url: "http://falcone-keycloak:8080"', 'issuer_base_url: "https://iam.baas.musematic.ai"')
@@ -387,6 +389,7 @@ test('staging standalone routes preserve the recorded pre-980 routes except revi
   const expected = baseline.replace(route2006(baseline), route2006(current)).replace(oldComment, currentComment)
     .replace(oldIdentity, rootIdentity)
     .replace('  - id: "2006"\n', current.match(/^  - id: "2005-data"\n[\s\S]*?(?=^  - id: "2006"\n)/m)[0] + '  - id: "2006"\n')
+    .replace('  # ---- Flows engine', flowHooks[0].replaceAll('.falcone.svc.cluster.local', '.in-falcone-staging.svc.cluster.local') + '  # ---- Flows engine')
   assert.notEqual(route2006(baseline), route2006(current), 'route 2006 must change')
   assert.deepEqual(
     withoutRealtimeStreams(yamlDocuments(config.data['apisix.yaml'])[0].routes),
