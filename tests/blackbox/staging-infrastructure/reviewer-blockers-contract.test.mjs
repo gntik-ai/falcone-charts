@@ -552,6 +552,7 @@ for (const alphaEnabled of [alphaBootstrapEnabled, !alphaBootstrapEnabled]) {
     const alphaNames = alphaEnabled
       ? ['dispatcher', 'facade', 'facade-public', 'invoke-route', 'pg-migration', 'pg-runtime', 'worker', 'worker-public']
         .map((name) => `ExternalSecret/in-falcone-staging/alpha-workflow-${name}`)
+        .concat('ExternalSecret/in-falcone-staging/flow-trigger-key')
       : []
     const nativeNames = alphaEnabled && readYaml(stagingValues).global?.alphaFunctions?.enabled
       ? ['fetch', 'component-signer', 'component-signer-public', 'execution-key', 'dispatcher']

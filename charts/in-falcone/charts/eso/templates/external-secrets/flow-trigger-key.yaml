@@ -1,0 +1,21 @@
+{{- if eq (include "openbao.alpha.enabled" .) "true" }}
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: flow-trigger-key
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  refreshInterval: {{ .Values.eso.refreshInterval | default "1h" | quote }}
+  secretStoreRef: { name: openbao-backend, kind: ClusterSecretStore }
+  target:
+    name: in-falcone-flow-trigger-key
+    creationPolicy: Orphan
+    deletionPolicy: Retain
+  data:
+    - secretKey: value
+      remoteRef:
+        key: alpha/workflow/flow-trigger-key
+        property: value
+{{- end }}

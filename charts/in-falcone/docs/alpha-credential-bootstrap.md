@@ -20,6 +20,7 @@ described in the #120 extension below.
 | Invoke-route credential | `alpha/workflow/invoke-route` | `alpha-workflow-invoke-route` | `in-falcone-alpha-workflow-invoke-route` | `value` |
 | PostgreSQL migration role password | `alpha/workflow/pg-migration` | `alpha-workflow-pg-migration` | `in-falcone-alpha-workflow-pg-migration` | `value` |
 | PostgreSQL runtime role password | `alpha/workflow/pg-runtime` | `alpha-workflow-pg-runtime` | `in-falcone-alpha-workflow-pg-runtime` | `value` |
+| Flow webhook encryption key | `alpha/workflow/flow-trigger-key` | `flow-trigger-key` | `in-falcone-flow-trigger-key` | `value` |
 | Dispatcher client secret | `alpha/workflow/dispatcher` | `alpha-workflow-dispatcher` | `in-falcone-alpha-workflow-dispatcher` | `value` |
 | Platform admin for falcone #2219's seed (existing) | `iam/superadmin` | `iam-superadmin` | `in-falcone-superadmin` | `password` |
 
@@ -135,3 +136,21 @@ application sync reruns the existing wave-4 realm bootstrap Sync hook, whose
 `before-hook-creation` policy recreates the named Job and applies the PUT to an
 existing client. Use a full application sync with prune false, rather than a
 selective sync, which skips hooks. See the [Functions deployment handoff](alpha-functions.md#issue-143-deployment-handoff).
+
+### Flow webhook encryption key
+
+The create-only record `alpha/workflow/flow-trigger-key` holds property `value`,
+64 lowercase hex characters from 32 random bytes. ExternalSecret
+`flow-trigger-key` delivers Secret `in-falcone-flow-trigger-key`; only the
+native control-plane executor receives it as required `FLOW_TRIGGER_SECRET_KEY`.
+It encrypts stored webhook signing secrets in the database. Replacing it makes
+every stored webhook secret unreadable; new webhook secrets must then be made.
+
+After #194 is merged, the administrator must perform a normal full sync to
+falcone-staging before falcone #2380 is used. The full sync creates the record
+and exact-path read policy through the existing hooks before the executor needs
+them. Do not use selective sync: it does not run the hooks.
+Verify that POST https://baas.musematic.ai/v1/flow-hooks/unknown reaches the
+executor and that the executor starts with the key. Roll back by reverting the
+chart change and performing a full sync; retain the OpenBao record and value
+unchanged, and do not use #2380 until this configuration is restored.

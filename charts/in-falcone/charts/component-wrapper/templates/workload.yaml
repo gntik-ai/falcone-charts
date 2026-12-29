@@ -474,6 +474,9 @@ spec:
             {{- end }}
             {{- if $alphaWorkflow }}
             {{- $identity := include "in-falcone.alphaWorkflow.identity" . | fromJson }}
+            - name: FLOW_TRIGGER_SECRET_KEY
+              valueFrom:
+                secretKeyRef: {name: in-falcone-flow-trigger-key, key: value}
             - {name: FLOWS_NATIVE_ALPHA, value: "true"}
             - {name: FLOWS_NATIVE_URL, value: "https://{{ .Release.Name }}-alpha-workflow-engine.{{ .Release.Namespace }}.svc:8443"}
             - {name: FLOWS_NATIVE_ISSUER, value: {{ $identity.issuer | quote }}}
