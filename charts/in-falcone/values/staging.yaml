@@ -16,6 +16,7 @@ global:
     maxConcurrent: 2
   alphaFunctions:
     enabled: true
+  functionsPublicDomainRoot: baas.musematic.ai
   # Beta, non-production: the testers' workspace Beta (tenant default), issue #160.
   functionsPools:
     - name: beta

@@ -455,6 +455,7 @@ spec:
             - {name: NATIVE_WORKER_POOLS_FILE, value: /var/run/falcone/functions-pools/pools.json}
             - {name: FUNCTIONS_SECRET_GRANT_PORT, value: "8096"}
             - {name: FUNCTION_EGRESS_ENABLED, value: "true"}
+            - {name: PUBLIC_DOMAIN_ROOT, value: {{ required "global.functionsPublicDomainRoot is required when Functions pools are enabled" .Values.global.functionsPublicDomainRoot | quote }}}
             {{- end }}
             - {name: NATIVE_EXECUTION_MAX_LIFETIME_SECONDS, value: "600"}
             - {name: NATIVE_DISPATCHER_TOKEN_URL, value: "{{ include "in-falcone.alphaFunctions.issuer" . }}/protocol/openid-connect/token"}

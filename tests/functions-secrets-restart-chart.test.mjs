@@ -1,12 +1,12 @@
 // #206: named Functions pools read workspace secrets and restarts stay free of slow or refused calls.
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { render, run, assertSuccess, umbrellaChart } from './blackbox/fixtures/blackbox.mjs';
+import { render, run, assertSuccess, assertFailure, combined, yamlDocuments, umbrellaChart } from './blackbox/fixtures/blackbox.mjs';
 
 const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
 const staging = render(umbrellaChart, args);
@@ -15,6 +15,40 @@ const find = (rendered, kind, name) => rendered.objects.find(o => o.kind === kin
 const controlPlane = rendered => find(rendered, 'Deployment', 'control-plane').spec.template.spec.containers.find(c => c.name === 'control-plane');
 const engine = rendered => find(rendered, 'Deployment', 'alpha-workflow-engine').spec.template.spec;
 const pool = 'alpha-functions-pool-beta';
+
+test('staging gives only the control plane the installation root beside the egress switch', () => {
+  const values = yamlDocuments(readFileSync(resolve(umbrellaChart, 'values/staging.yaml'), 'utf8'))[0];
+  const root = values.global.functionsPublicDomainRoot;
+  assert.equal(root, 'baas.musematic.ai');
+  assert.equal(root, values.publicSurface.hostnames.console);
+  for (const [surface, hostname] of Object.entries(values.publicSurface.hostnames)) {
+    if (surface !== 'console') assert.ok(hostname.endsWith(`.${root}`), surface);
+  }
+  const env = controlPlane(staging).env;
+  const index = env.findIndex(e => e.name === 'FUNCTION_EGRESS_ENABLED');
+  assert.ok(index >= 0);
+  assert.deepEqual(env[index], { name: 'FUNCTION_EGRESS_ENABLED', value: 'true' });
+  assert.deepEqual(env[index + 1], { name: 'PUBLIC_DOMAIN_ROOT', value: root });
+  assert.equal(env.filter(e => e.name === 'PUBLIC_DOMAIN_ROOT').length, 1);
+  assert.equal((staging.text.match(/name: PUBLIC_DOMAIN_ROOT/g) ?? []).length, 1);
+  for (const deployment of staging.objects.filter(o => o.kind === 'Deployment')) {
+    for (const container of [...(deployment.spec.template.spec.initContainers ?? []), ...deployment.spec.template.spec.containers]) {
+      if (deployment.metadata.name === 'falcone-bbx-control-plane' && container.name === 'control-plane') continue;
+      assert.equal((container.env ?? []).some(e => e.name === 'PUBLIC_DOMAIN_ROOT'), false, `${deployment.metadata.name}/${container.name}`);
+    }
+  }
+});
+
+test('the installation root is required only with pools, and comes from the global value', () => {
+  const empty = ['--set-string', 'global.functionsPublicDomainRoot='];
+  const result = run('helm', ['template', 'falcone-bbx', umbrellaChart, '--namespace', 'falcone-bbx', ...args, ...empty]);
+  assertFailure(result, 'pools require an installation root');
+  assert.match(combined(result), /global\.functionsPublicDomainRoot is required when Functions pools are enabled/);
+  assert.equal(render(umbrellaChart, [...args, '--set-json', 'global.functionsPools=[]', ...empty]).text, withoutPools.text);
+  const custom = render(umbrellaChart, [...args, '--set-string', 'global.functionsPublicDomainRoot=installation.example']);
+  assert.deepEqual(controlPlane(custom).env.find(e => e.name === 'PUBLIC_DOMAIN_ROOT'),
+    { name: 'PUBLIC_DOMAIN_ROOT', value: 'installation.example' });
+});
 
 test('staging pins worker 0.2.5 and its builder by digest, without a tag', () => {
   const worker = find(staging, 'Deployment', pool).spec.template.spec.containers.find(c => c.name === 'worker');
@@ -35,6 +69,7 @@ test('the secrets route is a ClusterIP Service of its own, on the control plane 
   const env = Object.fromEntries(controlPlane(staging).env.map(e => [e.name, e.value]));
   assert.equal(env.FUNCTIONS_SECRET_GRANT_PORT, '8096');
   assert.equal(env.FUNCTION_EGRESS_ENABLED, 'true');
+  assert.equal(env.PUBLIC_DOMAIN_ROOT, 'baas.musematic.ai');
   // The public Service is as without pools, and nothing else in the render leads to the new one.
   assert.deepEqual(find(staging, 'Service', 'control-plane'), find(withoutPools, 'Service', 'control-plane'));
   const others = staging.objects.filter(o => o !== service && !o.metadata.name.includes('alpha-functions-pools-scripts'));
@@ -105,5 +140,5 @@ test('one engine copy, or no named pool, renders the engine without a drain', ()
 });
 
 test('without named pools there is no secrets Service, port or setting', () => {
-  assert.doesNotMatch(withoutPools.text, /8096|FUNCTIONS_SECRET_GRANT_PORT|FUNCTION_EGRESS_ENABLED|control-plane-secrets/);
+  assert.doesNotMatch(withoutPools.text, /8096|FUNCTIONS_SECRET_GRANT_PORT|FUNCTION_EGRESS_ENABLED|PUBLIC_DOMAIN_ROOT|control-plane-secrets/);
 });

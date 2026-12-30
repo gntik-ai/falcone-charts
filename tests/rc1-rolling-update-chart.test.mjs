@@ -6,7 +6,7 @@ import { render, run, assertFailure, umbrellaChart, sha256 } from './blackbox/fi
 
 const stagingArgs = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n =>
   ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
-const defaultArgs = ['--set', 'global.alphaBootstrap.enabled=true', '--set', 'global.alphaFunctions.enabled=true',
+const defaultArgs = ['--set', 'global.functionsPublicDomainRoot=installation.example', '--set', 'global.alphaBootstrap.enabled=true', '--set', 'global.alphaFunctions.enabled=true',
   '--set', 'global.nativeWorkflowWorker.enabled=true', '--set-json',
   'global.functionsPools=[{"name":"beta","tenantId":"tenant","workspaceId":"workspace"},{"name":"other","tenantId":"tenant","workspaceId":"other"}]'];
 const rollback = ['--set', 'global.alphaWorkflow.engineReplicas=1', '--set', 'global.nativeWorkflowWorker.replicas=1'];
