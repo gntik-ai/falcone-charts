@@ -497,10 +497,20 @@ production values render as before, and so do the alpha pool's `worker.toml` and
   8096; the route's own checks in Falcone are what protect it. Traffic on it is plain HTTP inside
   the cluster. No secret value is in Git or in the rendered manifests.
 
-The control plane also gets `FUNCTION_EGRESS_ENABLED="true"`. falcone #2385 will read it, so that a
-Function may name the internet hosts it may call. Until that is merged the setting is not read and
-changes nothing. No network rule changes for it: the named pools already reach public addresses on
-TCP 443 (issue #200).
+The control plane also gets `FUNCTION_EGRESS_ENABLED="true"` and, beside it,
+`PUBLIC_DOMAIN_ROOT` from `global.functionsPublicDomainRoot`. With falcone #2385 (PR #2431),
+a Function may name the internet hosts it may call; the control plane refuses the installation's
+root domain and its subdomains. Staging sets the root to `baas.musematic.ai`, covering the console
+and the `api.`, `iam.` and `realtime.` hosts. An empty root with named pools enabled fails chart
+rendering; the default is empty and installations without pools render unchanged. A missing or
+invalid root in Falcone causes host-naming deployments to fail with `HTTP_EGRESS_MISCONFIGURED`.
+No network rule changes for it: the named pools already reach public addresses on TCP 443 (issue #200).
+
+After the administrator synchronizes staging, verify the control plane has
+`PUBLIC_DOMAIN_ROOT=baas.musematic.ai`. With an image containing #2385 (PR #2431), verify that a
+Function naming an allowed external host is no longer refused with `HTTP_EGRESS_MISCONFIGURED`
+and installation hosts remain refused. To roll back this domain setting, revert the pull request
+and synchronize staging. Production values are unchanged.
 
 ### Restarts
 
