@@ -416,7 +416,12 @@ spec:
           args:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with .Values.ports }}
+          {{- $ports := .Values.ports }}
+          {{- if $functionsPools }}
+          {{- /* Named pools read workspace secrets here; in-falcone's own Service exposes it. */}}
+          {{- $ports = concat (.Values.ports | default list) (list (dict "name" "secret-grant" "containerPort" 8096 "protocol" "TCP")) }}
+          {{- end }}
+          {{- with $ports }}
           ports:
             {{- toYaml . | nindent 12 }}
           {{- end }}
@@ -448,6 +453,8 @@ spec:
             - {name: NATIVE_EXECUTION_POOL_PROFILE, value: falcone-staging-python-alpha}
             {{- if $functionsPools }}
             - {name: NATIVE_WORKER_POOLS_FILE, value: /var/run/falcone/functions-pools/pools.json}
+            - {name: FUNCTIONS_SECRET_GRANT_PORT, value: "8096"}
+            - {name: FUNCTION_EGRESS_ENABLED, value: "true"}
             {{- end }}
             - {name: NATIVE_EXECUTION_MAX_LIFETIME_SECONDS, value: "600"}
             - {name: NATIVE_DISPATCHER_TOKEN_URL, value: "{{ include "in-falcone.alphaFunctions.issuer" . }}/protocol/openid-connect/token"}

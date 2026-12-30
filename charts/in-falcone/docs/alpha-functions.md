@@ -13,11 +13,11 @@ commit `6ddf317456fae1b7697e56071bbf73c284267c46`, CI run `50726873625`:
 
 - Manifest: `ghcr.io/gntik-ai/in-falcone-fn-runtime@sha256:2c15daac5cd38ebbaa9cacacfd1f86754bf2decf4a7a673d459902adcbc0356c`.
 - Component layer / artifact id: `sha256:5b1f5a4e00c1000d76ec9fa6bb2e40e1b80d0d170270b7bb23bee1275ab2b4e4`.
-- Worker 0.2.3: `docker.io/gntik/falcone-serverless-worker@sha256:4ff5fd476885e10de0ccc4cfce266db100a8854b6121d2adfeb29b766dc16630`.
+- Worker 0.2.5: `docker.io/gntik/falcone-serverless-worker@sha256:99a59d3db5505082e470ea1d967bccf64598a98b8d34609758517a05b95cdffd`.
 
-Worker 0.2.3 prepares listed components before requests and retains prepared results
-in the pool cache. See [RC 1](#rc-1-worker-023-and-the-new-builder-issue-200) for the
-upgrade order and the way back.
+Worker 0.2.5 prepares listed components before requests and retains prepared results
+in the pool cache. See [workspace secrets and restarts](#rc-1-worker-025-workspace-secrets-and-restarts-issue-206) for the current
+versions and the way back.
 
 Setting names were checked against falcone's
 [request-time handoff at 5fe019b](https://github.com/gntik-ai/falcone/blob/5fe019b/docs/reference/architecture/python-alpha-staging-proof.md),
@@ -297,10 +297,8 @@ No Functions pool is added; this change is independent of charts issue #155.
 
 The administrator approved this non-production beta on 24 December 2026.
 The builder image is pinned to
-`ghcr.io/gntik-ai/falcone-function-builder@sha256:80cb40a0a0ff145eee76ef212d3eab0e0f17de211201b5bcc76b4da7aed23b1d`,
-built from falcone-serverless commit
-[`ad8caabe9029`](https://github.com/gntik-ai/falcone-serverless/commit/ad8caabe9029)
-(see [RC 1](#rc-1-worker-023-and-the-new-builder-issue-200)).
+`ghcr.io/gntik-ai/falcone-function-builder@sha256:7e232f13a1a12658a09d8d44044845a0957f4d600ee91bca8fbf5f3655d283b6`
+(see [issue #206](#rc-1-worker-025-workspace-secrets-and-restarts-issue-206)).
 This staging-only beta runs until 31 December 2026. This builder also builds Java
 and .NET, and gives a Python Function its plain settings during a call. Falcone
 offers Java and .NET with falcone #2335, which imports the same language profile
@@ -352,7 +350,7 @@ The TLS sidecar accepts only POST `/v1/internal/function-builds/<build-id>/resul
 the local control plane, which authenticates the upload and checks build ownership. No Secret values are rendered by this feature.
 
 To go back to the previous builder, put the worker back as well
-(see [RC 1](#rc-1-worker-023-and-the-new-builder-issue-200)).
+(see [the way back](#rc-1-worker-025-workspace-secrets-and-restarts-issue-206)).
 To turn source builds off instead,
 set `global.functionBuilds.enabled=false`.
 
@@ -471,3 +469,57 @@ call. Local render tests do not establish this.
 To go back, put **both** former digests back together (or revert the pull request), then make a full
 sync. Functions built in the meantime with the HTTPS helper stop working after going back and must
 be deployed again.
+
+Issue #206 replaces both images of this section; its versions and way back apply now.
+
+## RC 1: worker 0.2.5, workspace secrets and restarts (issue #206)
+
+| Image | New | Way back |
+| --- | --- | --- |
+| Worker (alpha and named pools) | 0.2.5: `docker.io/gntik/falcone-serverless-worker@sha256:99a59d3db5505082e470ea1d967bccf64598a98b8d34609758517a05b95cdffd` | 0.2.3: `docker.io/gntik/falcone-serverless-worker@sha256:4ff5fd476885e10de0ccc4cfce266db100a8854b6121d2adfeb29b766dc16630` |
+| Function builder | `ghcr.io/gntik-ai/falcone-function-builder@sha256:7e232f13a1a12658a09d8d44044845a0957f4d600ee91bca8fbf5f3655d283b6` | `ghcr.io/gntik-ai/falcone-function-builder@sha256:80cb40a0a0ff145eee76ef212d3eab0e0f17de211201b5bcc76b4da7aed23b1d` |
+
+Everything below is on only where named pools (`global.functionsPools`) are enabled. Default and
+production values render as before, and so do the alpha pool's `worker.toml` and the
+`alpha-workflow-worker` Deployment.
+
+### Workspace secrets
+
+- The control plane gets `FUNCTIONS_SECRET_GRANT_PORT=8096` and the container port `secret-grant`.
+- The ClusterIP Service `<release>-control-plane-secrets` selects only the control plane's pods and
+  exposes only 8096. There is no gateway route and no ingress, and the public Service is unchanged.
+- Each named pool's `worker.toml` gets
+  `secrets_endpoint = "http://<release>-control-plane-secrets.<namespace>.svc.cluster.local:8096/v1/internal/host-secrets"`
+  and `ready_after_prepare_ms = 480000`.
+- The named pools' egress rule admits the control plane on 8096.
+- **No NetworkPolicy limits ingress to the control plane.** None is added, because it would also cut
+  other traffic to the control plane. The network therefore does not stop other pods from opening
+  8096; the route's own checks in Falcone are what protect it. Traffic on it is plain HTTP inside
+  the cluster. No secret value is in Git or in the rendered manifests.
+
+The control plane also gets `FUNCTION_EGRESS_ENABLED="true"`. falcone #2385 will read it, so that a
+Function may name the internet hosts it may call. Until that is merged the setting is not read and
+changes nothing. No network rule changes for it: the named pools already reach public addresses on
+TCP 443 (issue #200).
+
+### Restarts
+
+- A named pool's `component-sync` has a `startupProbe` on `.sync-ready` (every 2 s, 60 failures), so
+  the worker starts only after the first download. This replaces #192's choice for the named pools;
+  the alpha pool keeps no startup probe.
+- The named pool Deployment has `progressDeadlineSeconds: 900`, because a pool may prepare for up to
+  480 s before it is ready.
+- With two engine copies, the containers `engine` and `tls-terminator` of the engine Deployment sleep
+  10 s in `preStop`, and the pod has `terminationGracePeriodSeconds: 45`. With one copy, or without
+  named pools, the engine renders as before.
+
+### Order and way back
+
+After the merge the administrator makes a full sync of falcone-staging. Proof on staging, which the
+render tests do not give: a Function reads a workspace secret in every language, and a pool restart
+and an engine restart under constant calls show no call over 5 s and no refused start.
+
+To go back, revert the pull request and make a full sync; check that the
+`<release>-control-plane-secrets` Service is gone. Never put back only one image: worker 0.2.3 and
+the former builder go together. The key `secrets_endpoint` exists since worker 0.2.4 and
+`ready_after_prepare_ms` since 0.2.5, so going back to 0.2.3 must remove both keys (the revert does).

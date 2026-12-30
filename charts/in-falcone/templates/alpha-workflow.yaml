@@ -116,7 +116,10 @@ spec:
         - name: runtime
           secret: {secretName: in-falcone-alpha-workflow-pg-runtime, defaultMode: 0440}
 {{- $nativeWorker := eq (include "in-falcone.nativeWorkflowWorker.enabled" .) "true" }}
+{{- $functionsPools := include "in-falcone.functionsPools" . | fromJsonArray }}
 {{- range $role := list "engine" "worker" }}
+{{- /* Both engine containers keep answering while the endpoints are withdrawn. Needs a second copy. */}}
+{{- $drain := and (eq $role "engine") (eq (int $.Values.global.alphaWorkflow.engineReplicas) 2) (not (empty $functionsPools)) }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -148,6 +151,9 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
+      {{- if $drain }}
+      terminationGracePeriodSeconds: 45
+      {{- end }}
       {{- if and (eq $role "engine") (eq (int $.Values.global.alphaWorkflow.engineReplicas) 2) }}
       affinity:
         podAntiAffinity:
@@ -197,6 +203,11 @@ spec:
         - name: {{ $role }}
           image: {{ include (ternary "in-falcone.alphaWorkflow.betaEngineImage" "in-falcone.alphaWorkflow.workerImage" (eq $role "engine")) $ }}
           command: [node, {{ ternary "dist/alpha/host.js" "dist/alpha-host.js" (eq $role "engine") }}]
+          {{- if $drain }}
+          lifecycle:
+            preStop:
+              sleep: {seconds: 10}
+          {{- end }}
           securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
           env:
             - {name: FW_HEALTH_PORT, value: {{ ternary "8080" "8081" (eq $role "engine") | quote }}}
@@ -241,6 +252,11 @@ spec:
         - name: tls-terminator
           image: {{ include "in-falcone.alphaWorkflow.betaEngineImage" $ }}
           command: [node, /scripts/tls-terminator.mjs]
+          {{- if $drain }}
+          lifecycle:
+            preStop:
+              sleep: {seconds: 10}
+          {{- end }}
           securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
           ports: [{name: tls, containerPort: 8443}]
           volumeMounts:

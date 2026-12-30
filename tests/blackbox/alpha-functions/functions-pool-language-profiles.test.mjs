@@ -48,12 +48,14 @@ const publicPem = generateKeyPairSync('ed25519').publicKey.export({ format: 'pem
 // Keep temporary chart and script copies in the checkout, including for offline runs.
 const temporary = () => mkdtempSync(resolve('.pool-language-profiles-'));
 
-test('alpha worker remains byte-identical and the pool changes only its id, profiles and concurrency', () => {
+test('alpha worker remains byte-identical and the pool changes only its id, profiles, concurrency and secret keys', () => {
   const alpha = configuration({ ...ids, functions: [{ functionId: 'none', artifactDigest }] }, settings, publicPem);
   // Baseline worker text from the unchanged alpha script at 8d79d108.
   assert.equal(createHash('sha256').update(alpha.worker).digest('hex'), '2eb07bbbae4bf091b958ac5c827469b50386ac2eae3892767014094ec93287a7');
   const pool = poolConfiguration(ids, settings, publicPem);
+  assert.match(pool.worker, /^secrets_endpoint = .*\nready_after_prepare_ms = 480000$/m);
   assert.equal(pool.worker.replace(/^pool_id = .*$/m, 'pool_id = "falcone-staging-python-alpha"')
+    .replace(/^secrets_endpoint = .*\nready_after_prepare_ms = .*\n/m, '')
     .replace(/^concurrency = 4$/m, 'concurrency = 1')
     .replace(/^interactive_profiles = .*$/m, 'interactive_profiles = ["python@0.25.1"]'), alpha.worker);
   assert.deepEqual(pool.root, alpha.root);

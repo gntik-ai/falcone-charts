@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 import { render, umbrellaChart } from './blackbox/fixtures/blackbox.mjs';
 
-const workerImage = 'docker.io/gntik/falcone-serverless-worker@sha256:4ff5fd476885e10de0ccc4cfce266db100a8854b6121d2adfeb29b766dc16630';
+const workerImage = 'docker.io/gntik/falcone-serverless-worker@sha256:99a59d3db5505082e470ea1d967bccf64598a98b8d34609758517a05b95cdffd';
 
 function bytes(quantity) {
   if (quantity === undefined) return 0;
@@ -12,7 +12,7 @@ function bytes(quantity) {
   return Number(match[1]) * ({ Ki: 1024, Mi: 1024 ** 2, Gi: 1024 ** 3, Ti: 1024 ** 4 }[match[2]] ?? 1);
 }
 
-test('staging Functions pools run worker 0.2.3 with room for prepared components and a pod storage budget covering disk volumes', () => {
+test('staging Functions pools run worker 0.2.5 with room for prepared components and a pod storage budget covering disk volumes', () => {
   const { objects } = render(umbrellaChart, ['staging', 'staging-argocd'].flatMap(name => [
     '-f', resolve(umbrellaChart, `values/${name}.yaml`),
   ]));
@@ -28,7 +28,7 @@ test('staging Functions pools run worker 0.2.3 with room for prepared components
     assert.ok(worker, `${name}: worker container must exist`);
     const cache = pod.volumes.find(volume => volume.name === 'cache');
     assert.ok(cache?.emptyDir, `${name}: cache emptyDir must exist`);
-    if (worker.image !== workerImage) violations.push(`${name}: expected worker 0.2.3 image ${workerImage}, got ${worker.image}`);
+    if (worker.image !== workerImage) violations.push(`${name}: expected worker 0.2.5 image ${workerImage}, got ${worker.image}`);
     if (bytes(cache.emptyDir.sizeLimit) !== bytes('4Gi')) violations.push(`${name}: expected cache sizeLimit 4Gi, got ${cache.emptyDir.sizeLimit}`);
     for (const [kind, expected] of [['requests', '1Gi'], ['limits', '5Gi']]) {
       const actual = worker.resources?.[kind]?.['ephemeral-storage'];
