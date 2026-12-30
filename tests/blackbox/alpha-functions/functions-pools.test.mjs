@@ -72,7 +72,8 @@ test('falcone-staging lists exactly the Beta pool and renders it beside the unch
   delete template.metadata.annotations['in-falcone.io/functions-pools-checksum'];
   template.spec.volumes = template.spec.volumes.filter(v => v.name !== 'functions-pools');
   const container = template.spec.containers.find(c => c.name === 'control-plane');
-  container.env = container.env.filter(e => e.name !== 'NATIVE_WORKER_POOLS_FILE');
+  container.env = container.env.filter(e => !['NATIVE_WORKER_POOLS_FILE', 'FUNCTIONS_SECRET_GRANT_PORT', 'FUNCTION_EGRESS_ENABLED'].includes(e.name));
+  container.ports = container.ports.filter(p => p.name !== 'secret-grant');
   container.volumeMounts = container.volumeMounts.filter(m => m.name !== 'functions-pools');
   assert.deepEqual(stripped, find(none, 'Deployment', 'falcone-bbx-control-plane'));
 });
@@ -276,10 +277,11 @@ test('named pools, and only they, reach public addresses, on TCP 443 alone', () 
       for (const address of refusedAddresses)
         assert.equal(egressAdmits(rendered, labels(base(name)), address, 443), false, `${name} ${address}:443`);
       // DNS, Keycloak and the control plane keep their rules.
-      const [dns, internal, external, ...rest] = find(rendered, 'NetworkPolicy', base(name)).spec.egress;
+      const [dns, internal, external, secrets, ...rest] = find(rendered, 'NetworkPolicy', base(name)).spec.egress;
       const alphaRules = find(rendered, 'NetworkPolicy', 'falcone-bbx-alpha-functions').spec.egress;
       assert.deepEqual([dns, internal], alphaRules);
       assert.deepEqual(external.ports, [{ protocol: 'TCP', port: 443 }]);
+      assert.deepEqual(secrets, { to: [internal.to[1]], ports: [{ protocol: 'TCP', port: 8096 }] });
       assert.deepEqual(rest, []);
     }
     for (const address of [...publicAddresses, ...refusedAddresses])

@@ -1,5 +1,5 @@
 // Worker configuration of a named-workspace pool. It reuses the alpha pool's script, which stays
-// unchanged, and differs in its pool id, concurrency, language profiles and in starting with no component: a named pool's
+// unchanged, and differs in its pool id, concurrency, language profiles, secrets endpoint, readiness delay and in starting with no component: a named pool's
 // components arrive only through its own workspace-scoped fetch credential.
 import { realpathSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -22,7 +22,11 @@ export function poolConfiguration(ids, settings, publicPem) {
   if (!worker.includes(alphaPool)) throw new Error('pool id not found');
   if (!worker.includes(alphaProfiles)) throw new Error('interactive profiles not found');
   if (!worker.includes(alphaConcurrency)) throw new Error('concurrency not found');
-  return { worker: worker.replace(alphaPool, `pool_id = ${JSON.stringify(ids.pool.profile)}`)
+  // The control plane's secrets-only Service, named after its public one.
+  const secretsEndpoint = `http://${new URL(settings.controlPlane).hostname}-secrets.${settings.namespace}.svc.cluster.local:8096/v1/internal/host-secrets`;
+  // The two added keys are top-level, so they stay beside pool_id and ahead of the first table.
+  return { worker: worker.replace(alphaPool, [`pool_id = ${JSON.stringify(ids.pool.profile)}`,
+    `secrets_endpoint = ${JSON.stringify(secretsEndpoint)}`, 'ready_after_prepare_ms = 480000'].join('\n'))
     .replace(alphaConcurrency, 'concurrency = 4')
     .replace(alphaProfiles, `interactive_profiles = ${JSON.stringify(poolProfiles)}`), components: [], root };
 }

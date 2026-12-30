@@ -30,7 +30,12 @@ test('Alpha and Beta Functions pods wait for the first component-sync round befo
     if (sync.readinessProbe?.periodSeconds !== 2) {
       violations.push(`${name}: component-sync readinessProbe must poll every 2 seconds`);
     }
-    if (sync.startupProbe) {
+    // #206: a named pool's worker waits for the first download; the Alpha pool keeps no startupProbe (#192).
+    if (pools.includes(deployment)) {
+      assert.deepEqual(sync.startupProbe, { exec: sync.readinessProbe.exec, periodSeconds: 2, failureThreshold: 60 }, name);
+      assert.equal(sync.restartPolicy, 'Always', `${name}: only a sidecar's startupProbe holds back the worker`);
+      assert.ok(pod.initContainers.includes(sync), `${name}: component-sync must start before the worker`);
+    } else if (sync.startupProbe) {
       violations.push(`${name}: component-sync must not have a startupProbe that delays worker startup`);
     }
     for (const [probeName, budget] of [['startupProbe', 600], ['readinessProbe', 30]]) {

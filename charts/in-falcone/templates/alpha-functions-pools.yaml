@@ -160,6 +160,8 @@ metadata:
   labels: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
 spec:
   replicas: 1
+  # A starting pool prepares its components for up to 480s (ready_after_prepare_ms) before it is ready.
+  progressDeadlineSeconds: 900
   strategy:
     type: RollingUpdate
     rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
@@ -245,6 +247,12 @@ spec:
           restartPolicy: Always
           image: {{ include "in-falcone.alphaFunctions.pythonImage" $ }}
           command: [python3, -B, /settings/fetch.py, --sync]
+          # Holds back the worker until the first download, so that it finds the components to prepare.
+          startupProbe:
+            exec:
+              command: [test, -f, /var/lib/falcone/artifacts/.sync-ready]
+            periodSeconds: 2
+            failureThreshold: 60
           readinessProbe:
             exec:
               command: [test, -f, /var/lib/falcone/artifacts/.sync-ready]
@@ -363,5 +371,29 @@ spec:
             cidr: "::/0"
             except: ["::1/128", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001:db8::/32", "fc00::/7", "fe80::/10", "ff00::/8"]
       ports: [{protocol: TCP, port: 443}]
+    # Workspace secrets: the control plane's internal route, which only its own Service exposes.
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "in-falcone.componentSelectorLabels" (dict "root" $ "component" "controlPlane") | nindent 14 }}
+      ports: [{protocol: TCP, port: 8096}]
+{{- end }}
+{{- if $pools }}
+{{- /* The pools' configure.mjs derives this name from the control plane's own Service name. */}}
+{{- $secretsService := printf "%s-control-plane-secrets" .Release.Name }}
+{{- if gt (len $secretsService) 63 }}{{ fail "functionsPools secrets Service name is too long" }}{{ end }}
+---
+# In-cluster only: no gateway route or ingress leads here, and the public control-plane Service is unchanged.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $secretsService }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "in-falcone.componentSelectorLabels" (dict "root" . "component" "controlPlane") | nindent 4 }}
+  ports:
+    - {name: secret-grant, port: 8096, targetPort: secret-grant, protocol: TCP}
 {{- end }}
 {{- end }}

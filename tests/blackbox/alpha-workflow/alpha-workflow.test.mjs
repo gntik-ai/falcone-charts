@@ -97,7 +97,7 @@ test('the older engine stays only in the worker init and the previous one only a
 // The original worker and alpha Functions pool must retain their bytes. #204 intentionally
 // rolls the named Functions pools; their current bytes are recorded separately below.
 const unchanged = {
-  'Deployment/falcone-bbx-alpha-functions-pool-beta': '82dd8c01f28b5feca440a4fa1fb70928124fd39b6e82de748cd757b17dfdaa90',
+  'Deployment/falcone-bbx-alpha-functions-pool-beta': '89cc6eb6f1d8af16636884df64fb7959c0fb1e3e43949403339596e2c0e1f6d8',
   'Deployment/falcone-bbx-alpha-functions': 'd1de6dd8e2a4d77331b409c940fdabe5327640903e20065a3402bd3eb491b1d9',
   'Deployment/falcone-bbx-alpha-workflow-worker': '685a34c017210d5dfa1c63a451c0ed17e2320f3319ca7a75c3813a1f290a2969',
   'Job/in-falcone-alpha-functions-pools-registration': 'bb315f902243f7daf77d32872ad73015e78797e0079e4b62a6aecc7a958b2bfe',
@@ -105,11 +105,12 @@ const unchanged = {
   'function-build-upload-tls': '425143cd7d732857867de6f6cd977b7004d05d1bed27be21f496e870441a1f4a',
 };
 
-// #200 moves the Functions pools from worker 0.2.2 to 0.2.3. Only that reference may differ from the
+// The named pool's hash includes #206's progress deadline, component-sync startupProbe and settings checksum.
+// #200 and #206 move the Functions pools from worker 0.2.2 to 0.2.5. Only that reference may differ from the
 // recorded bytes, so it is put back before hashing.
 const functionsWorker = digest => `docker.io/gntik/falcone-serverless-worker@sha256:${digest}`;
 const recordedFunctionsWorker = functionsWorker('8b6aef81f474791785dcca3068892d7563e21957f200635aaed4bcfc0a7a42c3');
-const currentFunctionsWorker = functionsWorker('4ff5fd476885e10de0ccc4cfce266db100a8854b6121d2adfeb29b766dc16630');
+const currentFunctionsWorker = functionsWorker('99a59d3db5505082e470ea1d967bccf64598a98b8d34609758517a05b95cdffd');
 
 test('the original worker and alpha pool keep their bytes; named pools include the RC1 rollout settings', () => {
   assert.equal(staging.text.includes(recordedFunctionsWorker), false);
