@@ -106,11 +106,11 @@ const unchanged = {
 };
 
 // The named pool's hash includes #206's progress deadline, component-sync startupProbe and settings checksum.
-// #200 and #206 move the Functions pools from worker 0.2.2 to 0.2.5. Only that reference may differ from the
+// #200, #206 and #210 move the Functions pools from worker 0.2.2 to 0.2.6. Only that reference may differ from the
 // recorded bytes, so it is put back before hashing.
 const functionsWorker = digest => `docker.io/gntik/falcone-serverless-worker@sha256:${digest}`;
 const recordedFunctionsWorker = functionsWorker('8b6aef81f474791785dcca3068892d7563e21957f200635aaed4bcfc0a7a42c3');
-const currentFunctionsWorker = functionsWorker('99a59d3db5505082e470ea1d967bccf64598a98b8d34609758517a05b95cdffd');
+const currentFunctionsWorker = functionsWorker('682acd240806ace76b2bdc13715d4a7f043742b36346856b24f4f02432889af1');
 
 test('the original worker and alpha pool keep their bytes; named pools include the RC1 rollout settings', () => {
   assert.equal(staging.text.includes(recordedFunctionsWorker), false);
