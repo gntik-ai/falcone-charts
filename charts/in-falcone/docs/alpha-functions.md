@@ -13,10 +13,10 @@ commit `6ddf317456fae1b7697e56071bbf73c284267c46`, CI run `50726873625`:
 
 - Manifest: `ghcr.io/gntik-ai/in-falcone-fn-runtime@sha256:2c15daac5cd38ebbaa9cacacfd1f86754bf2decf4a7a673d459902adcbc0356c`.
 - Component layer / artifact id: `sha256:5b1f5a4e00c1000d76ec9fa6bb2e40e1b80d0d170270b7bb23bee1275ab2b4e4`.
-- Worker 0.2.6: `docker.io/gntik/falcone-serverless-worker@sha256:682acd240806ace76b2bdc13715d4a7f043742b36346856b24f4f02432889af1`.
+- Worker 0.2.7: `docker.io/gntik/falcone-serverless-worker@sha256:7abf37d46a5b6bb6280769f91b9ef7275fba3802f037427d7ad8fe812780754d`.
 
 Since 0.2.5, the worker prepares listed components before requests and retains prepared results
-in the pool cache. See [real Function date and time](#rc-1-real-function-date-and-time-issue-210) for the current
+in the pool cache. See [Functions HTTPS calls and secrets](#rc-1-functions-https-calls-and-secrets-issue-215) for the current
 versions and the way back.
 
 Setting names were checked against falcone's
@@ -297,8 +297,8 @@ No Functions pool is added; this change is independent of charts issue #155.
 
 The administrator approved this non-production beta on 24 December 2026.
 The builder image is pinned to
-`ghcr.io/gntik-ai/falcone-function-builder@sha256:cdea2febae916a12b4b82836ad37464c74ebcf75eb1559f8d2f932dc0978bd60`
-(see [issue #210](#rc-1-real-function-date-and-time-issue-210)).
+`ghcr.io/gntik-ai/falcone-function-builder@sha256:63c2ef2f9ee4f6efe2f3da5885b53372a513ab02c5aa5ee725b3230a8948cffa`
+(see [issue #215](#rc-1-functions-https-calls-and-secrets-issue-215)).
 This staging-only beta runs until 31 December 2026. This builder also builds Java
 and .NET, and gives a Python Function its plain settings during a call. Falcone
 offers Java and .NET with falcone #2335, which imports the same language profile
@@ -477,7 +477,7 @@ Issues #206 and #210 replace both images of this section; #210 gives the current
 Historical image pair and way back; superseded by issue #210 below.
 
 Issue #206 paired worker 0.2.5 with the revision 15 builder. For current image
-digests and the supported way back, see [issue #210](#rc-1-real-function-date-and-time-issue-210).
+digests and the supported way back, see [issue #215](#rc-1-functions-https-calls-and-secrets-issue-215).
 
 Everything below is on only where named pools (`global.functionsPools`) are enabled. Default and
 production values render as before, and so do the alpha pool's `worker.toml` and the
@@ -534,35 +534,39 @@ To go back, revert the pull request and make a full sync; check that the
 the former builder go together. The key `secrets_endpoint` exists since worker 0.2.4 and
 `ready_after_prepare_ms` since 0.2.5, so going back to 0.2.3 must remove both keys (the revert does).
 
-## RC 1: real Function date and time (issue #210)
+## RC 1: Functions HTTPS calls and secrets (issue #215)
 
-The alpha and named Functions pools use worker 0.2.6:
-`docker.io/gntik/falcone-serverless-worker@sha256:682acd240806ace76b2bdc13715d4a7f043742b36346856b24f4f02432889af1`.
-Staging uses the revision 17 Function builder:
-`ghcr.io/gntik-ai/falcone-function-builder@sha256:cdea2febae916a12b4b82836ad37464c74ebcf75eb1559f8d2f932dc0978bd60`.
-Deploy these together: the builder imports `falcone:host/clock@0.2.0`, supplied by
-worker 0.2.6. Previously built components still run and keep their fixed clock until
-redeployed.
+The alpha and named Functions pools use worker 0.2.7:
+`docker.io/gntik/falcone-serverless-worker@sha256:7abf37d46a5b6bb6280769f91b9ef7275fba3802f037427d7ad8fe812780754d`.
+Staging uses the revision 18 Function builder:
+`ghcr.io/gntik-ai/falcone-function-builder@sha256:63c2ef2f9ee4f6efe2f3da5885b53372a513ab02c5aa5ee725b3230a8948cffa`.
+Deploy these only together. Go, Java and .NET Functions gain HTTPS calls and
+secrets through the helpers. Previously built Functions continue to answer.
+The real clock support introduced in #210 remains available.
 
 The named pools have no `matrix_version` or `matrix_sha256` allowance pin in their
-configuration source or generated `worker.toml`. No pin is added. Revision 17 at
-falcone-serverless `7aa3cc06786251a278de473908740f0551c1fc17` has matrix digest
-`sha256:b7c136d0df21b59244cb8a2f4d7328490e6850925dbf7950dbfbcfedc3f726d3`.
-The interactive profiles match the revision 17 toolchain versions supplied for this
-issue, unchanged from revision 15: javascript 1.41.0 (also TypeScript), python
-0.25.1, go 0.44.0, dotnet 0.8.0-preview00011 and java 0.14.1. The list stays unchanged.
+configuration source or generated `worker.toml`. No pin is added. Revision 18 at
+falcone-serverless `7714a6b4165906851058119b96972d2eea117f0c` has matrix digest
+`sha256:0c05ee67279aee873c1ce1f58cfdb1c9089bf59c93ee42d2da4bcbe32433125c`.
+The five interactive profiles match revision 18's toolchainVersion values supplied
+by the administrator: javascript 1.41.0 (also TypeScript), python 0.25.1,
+go 0.44.0, dotnet 0.8.0-preview00011 and java 0.14.1. They are identical to
+revision 17, so the list stays unchanged. The alpha worker.toml is unchanged.
 
-Merge only after falcone #2443 is on staging and accepts matrix revision 17. The
-administrator then syncs falcone-staging and verifies today's date in each of the
-six languages, a previously built Function still answering, and a pool restart
-without failed calls. Render tests do not provide this live proof.
+Merge only after falcone #2451 is on staging and accepts matrix revision 18
+(this prerequisite is complete). After merge the administrator syncs
+falcone-staging and verifies that Go, Java and .NET each call an outside address,
+read a secret and are refused an address outside the allowlist. Also verify that
+previously built Functions still answer and a pool restart has no failed calls.
+Render tests do not provide this live proof.
 
 ### Way back
 
-Revert this pull request, then perform a full sync. Restore worker 0.2.5
-`docker.io/gntik/falcone-serverless-worker@sha256:99a59d3db5505082e470ea1d967bccf64598a98b8d34609758517a05b95cdffd`
+Revert this pull request, then perform a full sync. Restore worker 0.2.6
+`docker.io/gntik/falcone-serverless-worker@sha256:682acd240806ace76b2bdc13715d4a7f043742b36346856b24f4f02432889af1`
 and builder
-`ghcr.io/gntik-ai/falcone-function-builder@sha256:7e232f13a1a12658a09d8d44044845a0957f4d600ee91bca8fbf5f3655d283b6`
-only together. After rollback, Functions deployed with the new builder do not
-start until deployed again. The earlier #206 rollout and rollback below its heading
-are historical; this section gives the current image pair and way back.
+`ghcr.io/gntik-ai/falcone-function-builder@sha256:cdea2febae916a12b4b82836ad37464c74ebcf75eb1559f8d2f932dc0978bd60`
+only together. After rollback, Go, Java and .NET Functions that use a helper may
+need a deployment without it. Python, JavaScript and TypeScript are not affected.
+Earlier rollout and rollback sections are historical; this section gives the
+current image pair and way back.

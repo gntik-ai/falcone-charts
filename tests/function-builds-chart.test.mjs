@@ -9,7 +9,7 @@ import {createHash} from 'node:crypto';
 import {render, run, umbrellaChart} from './blackbox/fixtures/blackbox.mjs';
 
 const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
-const image = 'ghcr.io/gntik-ai/falcone-function-builder@sha256:cdea2febae916a12b4b82836ad37464c74ebcf75eb1559f8d2f932dc0978bd60';
+const image = 'ghcr.io/gntik-ai/falcone-function-builder@sha256:63c2ef2f9ee4f6efe2f3da5885b53372a513ab02c5aa5ee725b3230a8948cffa';
 const enabled = ['--set', 'global.functionBuilds.enabled=true', '--set', `global.functionBuilds.builderImage=${image}`, '--set', 'global.functionBuilds.testers[0]=named-tester'];
 const off = render(umbrellaChart, [...args, '--set', 'global.functionBuilds.enabled=false']);
 const on = render(umbrellaChart, args);
