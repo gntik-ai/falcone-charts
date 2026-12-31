@@ -39,6 +39,12 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "component-wrapper.selectorLabels" $prometheusContext | nindent 14 }}
+        {{- if dig "check" "enabled" false (.Values.observability | default dict) }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: monitoring-check
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- end }}
         {{- with $prometheusPolicy.allowedFrom }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

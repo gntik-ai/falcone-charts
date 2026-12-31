@@ -48,3 +48,16 @@ Metric semantics: gntik-ai/falcone docs/reference/rc1-runtime-metrics.md (main,
 verified for issue #213; originally specified at 9ea9178b250981db7a219b0173957b599c34958c).
 The runtime cases are part of tests/fixtures/alert-rules/baseline.rules.test.yml,
 so the existing render-alert-rules.mjs and promtool test command cover them.
+
+## Staging monitoring log
+
+Staging enables `<release>-monitoring-check`, an ordinary CronJob every ten minutes.
+In Argo CD, open the application's resource tree, select a pod under a completed
+monitoring-check Job, and open **Logs**. The log starts with UTC time, then a
+`CHECK` heading and metric names, labels and numbers for each query; empty results
+show `(none)`. `UNREACHABLE` means a query failed or exceeded its three-second
+limit; the check stops successfully so it cannot block deployment. Six successful
+Jobs and one failed Job are retained. Prometheus and Grafana remain internal.
+
+To switch it off, set `observability.check.enabled: false` in staging values and
+run a full sync. Defaults and production leave it disabled.

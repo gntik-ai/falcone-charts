@@ -3577,6 +3577,9 @@ grafana:
     limits: { cpu: 500m, memory: 512Mi }
 
 observability:
+  # Periodic internal Prometheus snapshot in pod logs (staging only).
+  check:
+    enabled: false
   # Alerts report in Prometheus /api/v1/alerts and Grafana; no notification routing.
   # Missing stored keys use these defaults. Availability checks cover metrics targets,
   # not readiness of pods that still serve /metrics, nor workflow-worker.

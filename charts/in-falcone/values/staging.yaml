@@ -225,3 +225,8 @@ gatewayPolicy:
   oidc:
     issuerUrl: https://iam.baas.musematic.ai/realms/in-falcone-platform
     discoveryUrl: https://iam.baas.musematic.ai/realms/in-falcone-platform/.well-known/openid-configuration
+
+# Internal monitoring snapshot for administrators reading logs through Argo CD.
+observability:
+  check:
+    enabled: true
