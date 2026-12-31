@@ -16,7 +16,7 @@ global:
 # for the Argo-managed render. Do not hand-pin digests here.
 controlPlane:
   image:
-    tag: git-4175140
+    tag: git-d1fa086
     digest: ""
     repository: ghcr.io/gntik-ai/in-falcone-control-plane
   functionExecutor:
@@ -31,12 +31,12 @@ controlPlaneExecutor:
     repository: ghcr.io/gntik-ai/in-falcone-control-plane-executor
 webConsole:
   image:
-    tag: git-4175140
+    tag: git-d1fa086
     digest: ""
     repository: ghcr.io/gntik-ai/in-falcone-web-console
 workflowWorker:
   image:
-    tag: git-4175140
+    tag: git-d1fa086
     digest: ""
     repository: ghcr.io/gntik-ai/in-falcone-workflow-worker
 mcp:
