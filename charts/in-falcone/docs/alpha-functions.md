@@ -448,7 +448,8 @@ They bring falcone-serverless #546 (the worker says whether a version is prepare
 #549 (HTTPS calls to allowed addresses). The worker's settings file does not change: the cache
 clean-up defaults (one hour) are wanted, and `egress.allow_list` stays empty because Falcone sends
 the allowed hosts with each call. The worker also offers `GET /metrics` on `metrics_port`; this
-chart opens it to nobody, monitoring is a separate change.
+chart allows staging’s observability pods to read port 9090 of the named pools.
+The alpha pool stays closed. See [runtime observability](runtime-observability.md).
 
 ### Network rule
 

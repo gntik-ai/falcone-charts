@@ -65,3 +65,12 @@ true
 {{- define "in-falcone.functionsPools.records" -}}
 {{- range $pool := include "in-falcone.functionsPools" . | fromJsonArray }} functions-{{ $pool.record }}{{ end -}}
 {{- end -}}
+
+{{/* Preserve unique DNS labels even when a valid pool base leaves no room for -metrics. */}}
+{{- define "in-falcone.functionsPoolMetricsServiceName" -}}
+{{- if le (len .) 55 -}}
+{{- printf "%s-metrics" . -}}
+{{- else -}}
+{{- printf "%s-%s" (. | trunc 54 | trimSuffix "-") (. | sha256sum | trunc 8) -}}
+{{- end -}}
+{{- end -}}

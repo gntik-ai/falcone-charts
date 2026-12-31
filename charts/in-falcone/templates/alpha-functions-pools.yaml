@@ -151,6 +151,18 @@ spec:
   selector: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
   ports:
     - {name: execute, port: 8080, targetPort: execute}
+{{- if eq $.Values.global.environment "staging" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "in-falcone.functionsPoolMetricsServiceName" $pool.base }}
+  labels: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
+spec:
+  clusterIP: None
+  selector: {falcone.dev/functions-pool: {{ $pool.name | quote }}}
+  ports: [{name: metrics, port: 9090, targetPort: metrics}]
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -278,7 +290,7 @@ spec:
           lifecycle:
             preStop:
               sleep: {seconds: 70}
-          ports: [{name: execute, containerPort: 8080}, {name: probes, containerPort: 8081}]
+          ports: [{name: execute, containerPort: 8080}, {name: probes, containerPort: 8081}{{ if eq $.Values.global.environment "staging" }}, {name: metrics, containerPort: 9090}{{ end }}]
           securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
           # Prepared components persist in cache; pod storage limits must cover all disk emptyDirs plus layers and logs.
           resources: {requests: {cpu: 250m, memory: 1Gi, ephemeral-storage: 1Gi}, limits: {cpu: "2", memory: 3Gi, ephemeral-storage: 5Gi}}
@@ -325,7 +337,8 @@ spec:
         - {name: artifacts, emptyDir: {sizeLimit: 768Mi}}
         - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
 ---
-# Only the control plane may call this pool. The pool may reach only DNS, Keycloak, the control plane
+# Only the control plane may execute calls; staging observability may read metrics.
+# The pool may reach only DNS, Keycloak, the control plane
 # and public addresses on TCP 443. No policy lets any pool pod reach another pool, and each pool selects
 # only its own pods.
 apiVersion: networking.k8s.io/v1
@@ -346,6 +359,13 @@ spec:
             matchLabels:
               {{- include "in-falcone.componentSelectorLabels" (dict "root" $ "component" "controlPlane") | nindent 14 }}
       ports: [{protocol: TCP, port: 8080}]
+    {{- if eq $.Values.global.environment "staging" }}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "in-falcone.componentSelectorLabels" (dict "root" $ "component" "observability") | nindent 14 }}
+      ports: [{protocol: TCP, port: 9090}]
+    {{- end }}
   egress:
     - to:
         - namespaceSelector:

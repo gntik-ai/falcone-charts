@@ -125,8 +125,14 @@ function unchangedHashes() {
   const hashes = Object.fromEntries(workloads.map(({kind, metadata}) => {
     const matches = documents.filter(d => d.split('\n').includes(`kind: ${kind}`) && d.split('\n').includes(`  name: ${metadata.name}`));
     assert.equal(matches.length, 1, `${kind}/${metadata.name}`);
+    let document = matches[0];
+    if (metadata.name === 'falcone-bbx-alpha-functions-pool-beta') {
+      const port = ', {name: metrics, containerPort: 9090}';
+      assert.equal(document.split(port).length - 1, 1, 'named pool adds exactly one metrics port');
+      document = document.replace(port, '');
+    }
     // The registration Job follows the control-plane release, which changes on its own.
-    return [`${kind}/${metadata.name}`, sha256(matches[0].replaceAll(controlPlaneImage, 'CONTROL_PLANE_IMAGE')
+    return [`${kind}/${metadata.name}`, sha256(document.replaceAll(controlPlaneImage, 'CONTROL_PLANE_IMAGE')
       .replaceAll(currentFunctionsWorker, recordedFunctionsWorker))];
   }));
   // The control-plane's Functions relay uses the Functions pin; the rest of that Deployment is not Functions'.

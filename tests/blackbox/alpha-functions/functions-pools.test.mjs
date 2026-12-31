@@ -217,7 +217,10 @@ test('a pool identity, key material and policies are scoped to its own tenant an
     assert.equal(selects(policy.podSelector, own), true);
     assert.equal(selects(policy.podSelector, find(withTwo, 'Deployment', base(other.name)).spec.template.metadata.labels), false);
     assert.equal(selects(policy.podSelector, find(withTwo, 'Deployment', 'falcone-bbx-alpha-functions').spec.template.metadata.labels), false);
-    assert.equal(policy.ingress.length, 1);
+    assert.equal(policy.ingress.length, 2);
+    assert.deepEqual(policy.ingress[1].ports, [{ protocol: 'TCP', port: 9090 }]);
+    const observability = withTwo.objects.find(o => o.kind === 'Deployment' && o.metadata.labels?.['app.kubernetes.io/name'] === 'observability');
+    assert.deepEqual(policy.ingress[1].from, [{ podSelector: observability.spec.selector }]);
     assert.deepEqual(policy.ingress[0].ports, [{ protocol: 'TCP', port: 8080 }]);
     assert.equal(policy.ingress[0].from.length, 1);
     const cp = find(withTwo, 'Deployment', 'falcone-bbx-control-plane') ?? withTwo.objects.find(o => o.kind === 'Deployment' && o.spec.template.spec.containers.some(c => c.name === 'control-plane'));

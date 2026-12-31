@@ -42,6 +42,8 @@ metadata:
   name: {{ $fullname }}-grafana-dashboards
   labels: {{- include "in-falcone.labels" . | nindent 4 }}
 data:
+  falcone-runtime.json: |
+{{ .Files.Get "files/grafana/falcone-runtime.json" | indent 4 }}
   falcone-platform-overview.json: |
     {
       "uid": "falcone-platform", "title": "Falcone — Platform Overview", "schemaVersion": 39, "version": 1,

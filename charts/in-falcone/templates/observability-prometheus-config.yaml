@@ -70,6 +70,36 @@ data:
           - target_label: component
             replacement: {{ .Values.controlPlaneExecutor.wrapper.componentId | default "controlPlaneExecutor" }}
       {{- end }}
+      {{- $pools := include "in-falcone.functionsPools" . | fromJsonArray }}
+      {{- if and $pools (eq .Values.global.environment "staging") }}
+      - job_name: falcone-functions-pool
+        metrics_path: /metrics
+        sample_limit: {{ $sampleLimit }}
+        label_value_length_limit: {{ $labelValueLengthLimit }}
+        {{- if $podDiscovery }}
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [{{ $ns }}]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_falcone_dev_functions_pool]
+            action: keep
+            regex: .+
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            action: keep
+            regex: metrics
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+        {{- else }}
+        dns_sd_configs:
+          - names:
+              {{- range $pool := $pools }}
+              - {{ include "in-falcone.functionsPoolMetricsServiceName" $pool.base }}.{{ $ns }}.svc.cluster.local
+              {{- end }}
+            type: A
+            port: 9090
+        {{- end }}
+      {{- end }}
       - job_name: falcone-apisix
         metrics_path: {{ .Values.gatewayPolicy.observability.gatewayMetrics.metricsPath | default "/apisix/prometheus/metrics" | quote }}
         static_configs:
@@ -127,4 +157,5 @@ data:
   baseline.rules.yml: |
     groups:
 {{ include "in-falcone.baselineRules" . | indent 6 }}
+{{ include "in-falcone.runtimeRules" . | indent 6 }}
   {{- end }}
