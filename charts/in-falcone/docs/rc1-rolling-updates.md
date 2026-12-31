@@ -24,7 +24,26 @@ worker image. See the [Kubernetes lifecycle documentation](https://kubernetes.io
 Functions scripts or original alpha pool objects change. The old
 `falcone-alpha-workflow-worker` Deployment remains byte identical.
 
-## Pinned-source review
+## Engine recovery update (#212, RC 1 item 25)
+
+Staging now pins engine `767b19f0a68640b171e2f3adaea4c68187e57d14fc469e3ceebfb070376390f3`
+(tag `git-ff8da1c08e30`, commit `ff8da1c08e30356b88668840eb34cc642d23485d`,
+`staging-images` run 52851257392). It requeues claims lost before begin without
+consuming attempts and contains transaction connection failures within the transaction.
+Only the engine Deployment and wave-3 migration Job change; the Job is now
+`in-falcone-alpha-workflow-migrate-ff8da1c08e30`. No migration is added.
+All worker images, settings and production/default renders stay unchanged.
+Delivery is non-production staging only, risk R2, after #210 and before the flows
+and Functions dashboard/alerts item. The administrator approves and performs a
+full sync, then checks both engine copies, a flow with pause/loop/approval across
+the update, and engine/native worker restarts with all runs completed.
+
+Rollback: revert and full sync to engine digest
+`d6a014f265bd4ccbf07594b38be3433aa65a8e653b09e2aa2a7766a9b481463a`
+and Job `in-falcone-alpha-workflow-migrate-c12f4ac88e43`. The engine copies roll
+one after another; no database reversal is needed.
+
+## Pinned-source review (original #204 rollout)
 
 Reviewed the source revisions associated with the existing pins; this change
 introduces no image or schema upgrade:

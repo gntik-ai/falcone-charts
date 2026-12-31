@@ -7,23 +7,17 @@ mounts or `FLOWS_NATIVE_*` settings. There are no production value changes.
 
 ## Image provenance
 
-For RC 1, falcone-staging uses the engine image from falcone-workflow's
-`staging-images` run 52577898560 for commit
-[`c12f4ac88e43`](https://github.com/gntik-ai/falcone-workflow/commit/c12f4ac88e43).
-The worker keeps its image from the beta approved on 24 December 2026. What is new
-with this engine (falcone-workflow #472) is in the list of runs:
-
-* it can be limited by time, with `startedAfter` and `startedBefore`;
-* `status` can be repeated, to list runs with any of several statuses.
-
-Falcone's list of past runs with filters needs this engine first. Falcone's console
-and API part is not included here. No new setting or Secret is needed. Alpha
-resource names and the existing alpha proof flow are unchanged. Delivery is staging
-only. No deployment is performed by this change.
+For RC 1 backlog item 25 (#212), falcone-staging uses engine tag
+`git-ff8da1c08e30`, commit `ff8da1c08e30356b88668840eb34cc642d23485d`,
+built by `staging-images` run 52851257392 (falcone-workflow #479 / #480).
+A claimed step whose worker is lost before begin returns to the queue without
+using an attempt. A database connection lost during a transaction fails that
+transaction rather than terminating the engine. Delivery is staging only, risk R2,
+after #210 and before the flows and Functions dashboard/alerts item.
 
 | Process | Immutable reference |
 | --- | --- |
-| Engine, its configuration inits and TLS relay, PostgreSQL roles init, migration | `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:d6a014f265bd4ccbf07594b38be3433aa65a8e653b09e2aa2a7766a9b481463a` |
+| Engine, its configuration inits and TLS relay, PostgreSQL roles init, migration | `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:767b19f0a68640b171e2f3adaea4c68187e57d14fc469e3ceebfb070376390f3` |
 | Worker's configuration init | `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:1fefafd141b6d029f1fa0b5a3880f702877590b7ab2728bbe24bd0ccde78f039` |
 | Worker and invoke-credential refresher | `ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:35ed6275b9549c374e15f89d9631e580de7e8aa52e9d4f068eb7ae96cb06bed7` |
 
@@ -41,18 +35,14 @@ client deployed by falcone PR #2224 at `ef98c61` (`git-ef98c61` in staging Argo 
 The existing OpenBao credential seed runs in Argo Sync wave 1. Alpha ExternalSecrets,
 public configuration, relay script, network policies and the engine Certificate
 are wave 2 (the self-signed Issuer is wave 1). The ordinary migration Job is wave 3.
-Its new name, `in-falcone-alpha-workflow-migrate-c12f4ac88e43`, replaces the previous
-`in-falcone-alpha-workflow-migrate-2f787f90648e` name. On the upgrade sync Argo
+Its new name, `in-falcone-alpha-workflow-migrate-ff8da1c08e30`, replaces the previous
+`in-falcone-alpha-workflow-migrate-c12f4ac88e43` name. On the upgrade sync Argo
 creates a fresh Job rather than updating a completed Job's immutable pod template;
 normal Job health blocks wave 6 until it succeeds. It uses the new engine digest
 for both roles init and migration. Retain the completed Job for inspection; no
 TTL or hook deletion can make its success disappear during the sync.
-This engine adds migration `010_run_list_indexes`: one stored generated column on
-`runs` and three new indexes; it drops one old index and then runs `ANALYZE`.
-Adding the column rewrites `runs` under a lock, which on staging's few thousand rows
-is expected to take seconds. On an existing database at migration 9 the Job applies
-exactly that one migration, before the engine starts in wave 6. On a fresh database
-it applies 001–010.
+This version adds no migration. On staging's database at migration 010, the Job
+has nothing to apply. A fresh database still applies 001–010.
 
 Its roles init creates `alpha_workflow_migration` and `alpha_workflow_runtime` in
 falcone's PostgreSQL and a dedicated `falcone_workflow_alpha` database. Both roles
@@ -147,9 +137,8 @@ and public trust bundle.
 
 ## Compatibility findings
 
-Migration 010 is the only engine migration between `2f787f90648e` and
-`c12f4ac88e43`, as stated in the request for this change. The new engine image was
-not started or tested against a database here.
+This engine upgrade adds no migration beyond the existing migration 010. The new
+engine image was not started or tested against a database here.
 
 The findings below were made for the earlier upgrade to commit `d68c5a93f3b5`,
 which added migrations 006–008. Reviewed falcone-workflow main and the
@@ -188,7 +177,7 @@ a code-level test: the image containers themselves were not started.
 
 Perform a full sync of falcone-staging. Verify that the newly named wave-3 Job
 was created, ran and completed successfully before the new wave-6 engine started.
-On a database at version 9 it applies migration 010 only. Check that the engine
+On a database at version 010 it has nothing to apply. Check that the engine
 is ready and its `image`/`imageID` match the recorded digest, that the worker pod
 is still the same one as before the sync, and that the standing Beta flows finish
 as before. Do not treat a retained old completed migration Job as evidence of
@@ -197,20 +186,22 @@ this upgrade.
 Rollback must update both the engine image pin and the migration Job name. Revert
 the whole pull request, which restores them together:
 
-* Engine: `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:241d0e02546c5f6eb858cf6fa47da4b767e45ff2e5eda16c10f76c630208d748`.
-* Migration Job: `in-falcone-alpha-workflow-migrate-2f787f90648e`.
+* Engine: `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:d6a014f265bd4ccbf07594b38be3433aa65a8e653b09e2aa2a7766a9b481463a`.
+* Migration Job: `in-falcone-alpha-workflow-migrate-c12f4ac88e43`.
 
 Then perform a full sync. The worker image does not change. The migration Job image
 comes from `betaEngineImage`, including its roles init. Changing that helper alone
 would patch a completed Job's immutable pod template and fail sync in wave 3,
-blocking the wave-6 engine rollback. The revert gives the `2f787f90648e` Job its
+blocking the wave-6 engine rollback. The revert gives the `c12f4ac88e43` Job its
 original template, so a retained one is left as it is.
 
-There is no data migration to reverse: migration 010 stays. The previous engine
-works on the migrated database; its list of runs is only slower. Page cursors issued
-by one version are refused by the other with 400, so a list that is open during the
-change starts again. This applies to the upgrade and to the rollback. Retain roles,
-database, OpenBao records and the existing proof configuration.
+There is no data migration to reverse. Retain roles, database, OpenBao records
+and the existing proof configuration. The administrator approves delivery and
+performs a full sync. Verify both engine copies use the new digest, a flow with
+a pause, loop and approval completes during the update, and the engine and native
+flow-worker restart round ends with all runs completed. The native flow worker
+already repeats reports until accepted and retains its image. Reverting and fully
+syncing rolls the two engine copies one after another so flows continue.
 
 Run `node --test tests/blackbox/alpha-workflow/alpha-workflow.test.mjs` and the
 existing alpha-credential-bootstrap, helm-adoption-contract,

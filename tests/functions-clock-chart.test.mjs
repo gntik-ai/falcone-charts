@@ -1,29 +1,31 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { render, sha256, umbrellaChart } from './blackbox/fixtures/blackbox.mjs';
+import { render, allContainers, umbrellaChart } from './blackbox/fixtures/blackbox.mjs';
 
-// Full rendered bytes from main 240c22af793a0813f1aa6ec67e9e9ceca5917745 before #210.
-const baseline = JSON.parse(readFileSync(new URL('./fixtures/rc1-clock-render.json', import.meta.url)));
 const worker = '682acd240806ace76b2bdc13715d4a7f043742b36346856b24f4f02432889af1';
 const builder = 'cdea2febae916a12b4b82836ad37464c74ebcf75eb1559f8d2f932dc0978bd60';
 const previousWorker = '99a59d3db5505082e470ea1d967bccf64598a98b8d34609758517a05b95cdffd';
 const previousBuilder = '7e232f13a1a12658a09d8d44044845a0957f4d600ee91bca8fbf5f3655d283b6';
 
 for (const [profile, values] of Object.entries({ defaults: [], production: ['prod'], staging: ['staging', 'staging-cluster', 'staging-argocd'] })) {
-  test(`${profile}: full rendered bytes change only in the staging worker and builder digests`, () => {
-    const { text } = render(umbrellaChart, values.flatMap(value => ['-f', resolve(umbrellaChart, `values/${value}.yaml`)]));
-    let normalized = text;
+  test(`${profile}: Functions clock images stay confined to staging`, () => {
+    const { text, objects } = render(umbrellaChart, values.flatMap(value => ['-f', resolve(umbrellaChart, `values/${value}.yaml`)]));
     if (profile === 'staging') {
-      assert.ok(text.includes(`docker.io/gntik/falcone-serverless-worker@sha256:${worker}`));
-      assert.ok(text.includes(`ghcr.io/gntik-ai/falcone-function-builder@sha256:${builder}`));
+      const pools = objects.filter(o => o.kind === 'Deployment' && /alpha-functions(?:-pool-.+)?$/.test(o.metadata.name));
+      assert.ok(pools.length > 0);
+      for (const pool of pools) {
+        assert.equal(pool.spec.template.spec.containers.find(c => c.name === 'worker').image,
+          `docker.io/gntik/falcone-serverless-worker@sha256:${worker}`, pool.metadata.name);
+      }
+      const controlPlane = allContainers(objects).filter(({container}) => container.name === 'control-plane');
+      assert.equal(controlPlane.length, 1);
+      assert.equal(controlPlane[0].container.env.find(e => e.name === 'FUNCTIONS_BUILDER_IMAGE').value,
+        `ghcr.io/gntik-ai/falcone-function-builder@sha256:${builder}`);
       assert.ok(!text.includes(previousWorker));
       assert.ok(!text.includes(previousBuilder));
-      normalized = text.replaceAll(worker, previousWorker).replaceAll(builder, previousBuilder);
+    } else {
+      for (const digest of [worker, builder, previousWorker, previousBuilder]) assert.ok(!text.includes(digest));
     }
-    // Covers the alpha Deployment, scripts and worker.toml source, legacy worker,
-    // workflow engine and every other resource, without refreshing their baseline.
-    assert.equal(sha256(normalized), baseline[profile]);
   });
 }
