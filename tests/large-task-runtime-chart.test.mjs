@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { parse, stringify } from 'yaml'
 import { readYaml, sha256, umbrellaChart, yamlDocuments } from './blackbox/fixtures/blackbox.mjs'
 
 const probe = `registry.example/busybox@sha256:${'a'.repeat(64)}`
@@ -49,9 +50,11 @@ test('disabled largeTasks preserve objects when stored values lack the new block
   const chart = join(directory, 'in-falcone')
   try {
     cpSync(umbrellaChart, chart, { recursive: true })
-    const values = readYaml(`${chart}/values.yaml`)
+    // Preserve quoted strings such as "off" when reading and writing the fixture.
+    const values = parse(readFileSync(`${chart}/values.yaml`, 'utf8'))
     delete values.largeTasks
-    writeFileSync(`${chart}/values.yaml`, JSON.stringify(values))
+    // Keep block YAML: Helm does not load the oversized single line produced by JSON.stringify.
+    writeFileSync(`${chart}/values.yaml`, stringify(values, { defaultStringType: 'QUOTE_DOUBLE' }))
 
     for (const settings of [[], ['--set', 'global.knativeRuntime.mode=managed'],
       ['--set', 'workflowWorker.replicaCount=2']]) {
