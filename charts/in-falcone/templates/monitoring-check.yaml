@@ -1,0 +1,85 @@
+{{- if dig "check" "enabled" false (.Values.observability | default dict) }}
+{{- $context := dict "Values" (merge (dict "global" .Values.global) .Values.observability) "Release" .Release "Chart" (dict "Name" "observability") }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-monitoring-check
+  namespace: {{ .Release.Namespace }}
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 6
+  failedJobsHistoryLimit: 1
+  startingDeadlineSeconds: 60
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: monitoring-check
+            app.kubernetes.io/instance: {{ .Release.Name }}
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: check
+              image: {{ include "component-wrapper.image" $context | quote }}
+              imagePullPolicy: {{ .Values.observability.image.pullPolicy }}
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  {{- .Files.Get "files/monitoring/check.sh" | nindent 18 }}
+                - monitoring-check
+                - {{ printf "http://%s:%v" (include "component-wrapper.fullname" $context) .Values.observability.service.port | quote }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 128Mi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-monitoring-check
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: monitoring-check
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "component-wrapper.selectorLabels" $context | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.observability.service.targetPort }}
+{{- end }}
