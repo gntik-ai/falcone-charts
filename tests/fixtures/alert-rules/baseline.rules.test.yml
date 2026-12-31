@@ -405,3 +405,783 @@ tests:
   - eval_time: 45m
     alertname: FalconeSecretBackendAuthFailing
     exp_alerts: []
+
+# RC 1 runtime alerts (same rendered baseline file).
+- name: 'runtime: all absent raises nothing'
+  interval: 1m
+  input_series: []
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: healthy and duplicate snapshots do not sum'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_runs_ended_total{result="succeeded",instance="a"}
+    values: 0+10x20
+  - series: falcone_function_calls_ended_total{result="function_error"}
+    values: 0+10x20
+  - series: falcone_flow_starts_rejected_total{reason="overlap"}
+    values: 0+10x20
+  - series: falcone_flow_starts_rejected_total{reason="paused"}
+    values: 0+10x20
+  - series: falcone_flow_starts_rejected_total{reason="filtered"}
+    values: 0+10x20
+  - series: falcone_flow_oldest_active_run_age_seconds{instance="a"}
+    values: 50000x20
+  - series: falcone_flow_oldest_active_run_age_seconds{instance="b"}
+    values: 50000x20
+  - series: falcone_flow_scheduled_start_delay_seconds
+    values: 120x20
+  - series: falcone_flow_engine_last_request_success
+    values: 1x20
+  - series: falcone_function_pool_last_request_success{pool="pool_1"}
+    values: 1x20
+  - series: falcone_function_pool_full_total
+    values: '0x20'
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: a single failed run is not enough'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_runs_ended_total{result="failed"}
+    values: 0 1x20
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: failed and timed out runs cross both thresholds'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_runs_ended_total{result="failed"}
+    values: 0+1x20
+  - series: falcone_flow_runs_ended_total{result="timed_out"}
+    values: 0+1x20
+  - series: falcone_flow_runs_ended_total{result="succeeded"}
+    values: 0+3x20
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Too many flow runs failed or timed out
+  - eval_time: 10m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: low failure ratio is quiet'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_runs_ended_total{result="failed"}
+    values: 0+1x20
+  - series: falcone_flow_runs_ended_total{result="succeeded"}
+    values: 0+10x20
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: first platform error after a pod starts'
+  interval: 1m
+  input_series:
+  - series: falcone_function_calls_ended_total{result="platform_error",instance="new"}
+    values: 0 1x20
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Function calls failed because of the platform
+  - eval_time: 8m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: platform error series first appears at one'
+  interval: 1m
+  input_series:
+  - series: falcone_function_calls_ended_total{result="platform_error",instance="new"}
+    values: _ _ 1x20
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Function calls failed because of the platform
+  - eval_time: 8m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: old platform errors expire'
+  interval: 1m
+  input_series:
+  - series: falcone_function_calls_ended_total{result="platform_error"}
+    values: 1x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: platform error counter reset'
+  interval: 1m
+  input_series:
+  - series: falcone_function_calls_ended_total{result="platform_error",instance="a"}
+    values: 0x10 2 0 1x20
+  alert_rule_test:
+  - eval_time: 18m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 18m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Function calls failed because of the platform
+  - eval_time: 18m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 18m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 18m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 18m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 18m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: refusals count only availability and quota'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_starts_rejected_total{reason="unavailable"}
+    values: 0+1x20
+  - series: falcone_flow_starts_rejected_total{reason="quota"}
+    values: 0+1x20
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Flow starts were refused because of availability or quota
+  - eval_time: 10m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: pool refusal counter reset before summing'
+  interval: 1m
+  input_series:
+  - series: falcone_function_pool_full_total{instance="a"}
+    values: 0 1 2 0 1 2 3 4 5 6 7 8
+  - series: falcone_function_pool_full_total{instance="b"}
+    values: 100+1x20
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Functions pools refused calls because they were full
+  - eval_time: 10m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: old run snapshot'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_oldest_active_run_age_seconds{instance="a"}
+    values: 86401x20
+  - series: falcone_flow_oldest_active_run_age_seconds{instance="b"}
+    values: 86401x20
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowRunOld
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: An unfinished flow run is old; runs waiting for approval may be old
+  - eval_time: 10m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: scheduler stays late'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_scheduled_start_delay_seconds
+    values: 121x20
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Scheduled flow starts are late
+  - eval_time: 10m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: scheduler transient lateness'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_scheduled_start_delay_seconds
+    values: 121x3 0x20
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: engine failed last request per pod'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_engine_last_request_success{instance="a"}
+    values: '0x20'
+  - series: falcone_flow_engine_last_request_success{instance="b"}
+    values: 1x20
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        instance: a
+      exp_annotations:
+        summary: The engine or a Functions pool did not answer the last request; this
+          value may be old
+- name: 'runtime: pool failed last request per pod and pool'
+  interval: 1m
+  input_series:
+  - series: falcone_function_pool_last_request_success{instance="a",pool="pool_1"}
+    values: '0x20'
+  - series: falcone_function_pool_last_request_success{instance="b",pool="pool_1"}
+    values: 1x20
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFunctionPoolFull
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowRunOld
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeFlowScheduleDelayed
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        instance: a
+        pool: pool_1
+      exp_annotations:
+        summary: The engine or a Functions pool did not answer the last request; this
+          value may be old
+- name: 'runtime: lazy failed runs first appear at 5'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_runs_ended_total{result="failed"}
+    values: _ _ 5x20
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Too many flow runs failed or timed out
+- name: 'runtime: lazy failed runs first appear at 6'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_runs_ended_total{result="failed"}
+    values: _ _ 6x20
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Too many flow runs failed or timed out
+- name: 'runtime: lazy rejected starts first appear at 5'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_starts_rejected_total{start_type="manual",reason="quota"}
+    values: _ _ 5x20
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Flow starts were refused because of availability or quota
+- name: 'runtime: lazy rejected starts first appear at 6'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_starts_rejected_total{start_type="manual",reason="quota"}
+    values: _ _ 6x20
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Flow starts were refused because of availability or quota
+- name: 'runtime: dependency failures shorter than hold recover'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_engine_last_request_success{instance="a"}
+    values: 1 0x3 1x10
+  - series: falcone_function_pool_last_request_success{instance="a",pool="one"}
+    values: 1 0x3 1x10
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+  - eval_time: 5m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: FalconeRuntimeDependencyUnreachable
+    exp_alerts: []
+- name: 'runtime: lazy successful runs count in failure ratio denominator'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_runs_ended_total{result="failed"}
+    values: _ _ 5x20
+  - series: falcone_flow_runs_ended_total{result="succeeded"}
+    values: _ _ 20x20
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+
+# Two missed scrapes for runs/refusals and a six-minute platform-error gap.
+# At 30m/35m the old instant offset sees stale data, despite unchanged totals.
+- name: 'runtime: unchanged nonzero counters stay quiet after stale scrape gaps'
+  interval: 15s
+  input_series:
+  - series: 'falcone_flow_runs_ended_total{result="failed"}'
+    values: '9x79 stale _ 9x120'
+  - series: 'falcone_flow_runs_ended_total{result="succeeded"}'
+    values: '20x79 stale _ 20x120'
+  - series: 'falcone_flow_starts_rejected_total{reason="quota"}'
+    values: '9x79 stale _ 9x120'
+  - series: 'falcone_function_calls_ended_total{result="platform_error"}'
+    values: '1x79 stale _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1x120'
+  alert_rule_test:
+  - eval_time: 30m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 30m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 30m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 35m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 35m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 35m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 36m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 36m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 36m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 37m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 37m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 37m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 40m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 40m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 40m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+  - eval_time: 50m
+    alertname: FalconeFlowRunsFailing
+    exp_alerts: []
+  - eval_time: 50m
+    alertname: FalconeFlowStartsRejected
+    exp_alerts: []
+  - eval_time: 50m
+    alertname: FalconeFunctionPlatformErrors
+    exp_alerts: []
+
+# Dashboard expressions: lazy labelled counters and counter resets.
+- name: 'falcone_flow_runs_started_total: first event appears at one, per pod before aggregation'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_runs_started_total{start_type="manual",instance="a"}
+    values: _ 1x10
+  - series: falcone_flow_runs_started_total{start_type="manual",instance="b"}
+    values: _ 1x10
+  promql_expr_test:
+  - expr: sum by (start_type) (((increase(falcone_flow_runs_started_total[5m]) and last_over_time(falcone_flow_runs_started_total[5m] offset 5m)) or (max_over_time(falcone_flow_runs_started_total[5m]) unless last_over_time(falcone_flow_runs_started_total[5m] offset 5m)))) / 5
+    eval_time: 2m
+    exp_samples:
+    - labels: '{start_type="manual"}'
+      value: 0.4
+  - expr: sum by (start_type) (((increase(falcone_flow_runs_started_total[5m]) and last_over_time(falcone_flow_runs_started_total[5m] offset 5m)) or (max_over_time(falcone_flow_runs_started_total[5m]) unless last_over_time(falcone_flow_runs_started_total[5m] offset 5m)))) / 5
+    eval_time: 10m
+    exp_samples:
+    - labels: '{start_type="manual"}'
+      value: 0
+- name: 'falcone_flow_runs_started_total: established counter reset still counts events'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_runs_started_total{start_type="manual"}
+    values: 10x10 0 1 1 1 1
+  promql_expr_test:
+  - expr: sum by (start_type) (((increase(falcone_flow_runs_started_total[5m]) and last_over_time(falcone_flow_runs_started_total[5m] offset 5m)) or (max_over_time(falcone_flow_runs_started_total[5m]) unless last_over_time(falcone_flow_runs_started_total[5m] offset 5m)))) / 5
+    eval_time: 15m
+    exp_samples:
+    - labels: '{start_type="manual"}'
+      value: 0.2
+- name: 'falcone_flow_runs_ended_total: first event appears at one, per pod before aggregation'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_runs_ended_total{result="failed",instance="a"}
+    values: _ 1x10
+  - series: falcone_flow_runs_ended_total{result="failed",instance="b"}
+    values: _ 1x10
+  promql_expr_test:
+  - expr: sum by (result) (((increase(falcone_flow_runs_ended_total[5m]) and last_over_time(falcone_flow_runs_ended_total[5m] offset 5m)) or (max_over_time(falcone_flow_runs_ended_total[5m]) unless last_over_time(falcone_flow_runs_ended_total[5m] offset 5m)))) / 5
+    eval_time: 2m
+    exp_samples:
+    - labels: '{result="failed"}'
+      value: 0.4
+  - expr: sum by (result) (((increase(falcone_flow_runs_ended_total[5m]) and last_over_time(falcone_flow_runs_ended_total[5m] offset 5m)) or (max_over_time(falcone_flow_runs_ended_total[5m]) unless last_over_time(falcone_flow_runs_ended_total[5m] offset 5m)))) / 5
+    eval_time: 10m
+    exp_samples:
+    - labels: '{result="failed"}'
+      value: 0
+- name: 'falcone_flow_runs_ended_total: established counter reset still counts events'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_runs_ended_total{result="failed"}
+    values: 10x10 0 1 1 1 1
+  promql_expr_test:
+  - expr: sum by (result) (((increase(falcone_flow_runs_ended_total[5m]) and last_over_time(falcone_flow_runs_ended_total[5m] offset 5m)) or (max_over_time(falcone_flow_runs_ended_total[5m]) unless last_over_time(falcone_flow_runs_ended_total[5m] offset 5m)))) / 5
+    eval_time: 15m
+    exp_samples:
+    - labels: '{result="failed"}'
+      value: 0.2
+- name: 'falcone_flow_starts_rejected_total: first event appears at one, per pod before aggregation'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_starts_rejected_total{reason="unavailable",instance="a"}
+    values: _ 1x10
+  - series: falcone_flow_starts_rejected_total{reason="unavailable",instance="b"}
+    values: _ 1x10
+  promql_expr_test:
+  - expr: sum by (reason) (((increase(falcone_flow_starts_rejected_total[5m]) and last_over_time(falcone_flow_starts_rejected_total[5m] offset 5m)) or (max_over_time(falcone_flow_starts_rejected_total[5m]) unless last_over_time(falcone_flow_starts_rejected_total[5m] offset 5m)))) / 5
+    eval_time: 2m
+    exp_samples:
+    - labels: '{reason="unavailable"}'
+      value: 0.4
+  - expr: sum by (reason) (((increase(falcone_flow_starts_rejected_total[5m]) and last_over_time(falcone_flow_starts_rejected_total[5m] offset 5m)) or (max_over_time(falcone_flow_starts_rejected_total[5m]) unless last_over_time(falcone_flow_starts_rejected_total[5m] offset 5m)))) / 5
+    eval_time: 10m
+    exp_samples:
+    - labels: '{reason="unavailable"}'
+      value: 0
+- name: 'falcone_flow_starts_rejected_total: established counter reset still counts events'
+  interval: 1m
+  input_series:
+  - series: falcone_flow_starts_rejected_total{reason="unavailable"}
+    values: 10x10 0 1 1 1 1
+  promql_expr_test:
+  - expr: sum by (reason) (((increase(falcone_flow_starts_rejected_total[5m]) and last_over_time(falcone_flow_starts_rejected_total[5m] offset 5m)) or (max_over_time(falcone_flow_starts_rejected_total[5m]) unless last_over_time(falcone_flow_starts_rejected_total[5m] offset 5m)))) / 5
+    eval_time: 15m
+    exp_samples:
+    - labels: '{reason="unavailable"}'
+      value: 0.2
+- name: 'falcone_function_calls_ended_total: first event appears at one, per pod before aggregation'
+  interval: 1m
+  input_series:
+  - series: falcone_function_calls_ended_total{result="function_error",instance="a"}
+    values: _ 1x10
+  - series: falcone_function_calls_ended_total{result="function_error",instance="b"}
+    values: _ 1x10
+  promql_expr_test:
+  - expr: sum by (result) (((increase(falcone_function_calls_ended_total[5m]) and last_over_time(falcone_function_calls_ended_total[5m] offset 5m)) or (max_over_time(falcone_function_calls_ended_total[5m]) unless last_over_time(falcone_function_calls_ended_total[5m] offset 5m)))) / 5
+    eval_time: 2m
+    exp_samples:
+    - labels: '{result="function_error"}'
+      value: 0.4
+  - expr: sum by (result) (((increase(falcone_function_calls_ended_total[5m]) and last_over_time(falcone_function_calls_ended_total[5m] offset 5m)) or (max_over_time(falcone_function_calls_ended_total[5m]) unless last_over_time(falcone_function_calls_ended_total[5m] offset 5m)))) / 5
+    eval_time: 10m
+    exp_samples:
+    - labels: '{result="function_error"}'
+      value: 0
+- name: 'falcone_function_calls_ended_total: established counter reset still counts events'
+  interval: 1m
+  input_series:
+  - series: falcone_function_calls_ended_total{result="function_error"}
+    values: 10x10 0 1 1 1 1
+  promql_expr_test:
+  - expr: sum by (result) (((increase(falcone_function_calls_ended_total[5m]) and last_over_time(falcone_function_calls_ended_total[5m] offset 5m)) or (max_over_time(falcone_function_calls_ended_total[5m]) unless last_over_time(falcone_function_calls_ended_total[5m] offset 5m)))) / 5
+    eval_time: 15m
+    exp_samples:
+    - labels: '{result="function_error"}'
+      value: 0.2

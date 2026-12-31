@@ -1,4 +1,4 @@
-{{- /* Bump falcone-baseline-v1 in component-wrapper/workload.yaml when these rules change. */ -}}
+{{- /* Bump the rules revision in component-wrapper/workload.yaml when these rules change. */ -}}
 {{- define "in-falcone.baselineLatencyThreshold" -}}
 {{- $alerts := get (.Values.observability | default dict) "alerts" | default dict -}}
 {{- $threshold := dig "latencyThresholdSeconds" 1 $alerts | toString -}}

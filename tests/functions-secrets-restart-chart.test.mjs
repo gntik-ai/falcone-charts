@@ -50,11 +50,11 @@ test('the installation root is required only with pools, and comes from the glob
     { name: 'PUBLIC_DOMAIN_ROOT', value: 'installation.example' });
 });
 
-test('staging pins worker 0.2.6 and its builder by digest, without a tag', () => {
+test('staging pins worker 0.2.7 and its builder by digest, without a tag', () => {
   const worker = find(staging, 'Deployment', pool).spec.template.spec.containers.find(c => c.name === 'worker');
-  assert.equal(worker.image, 'docker.io/gntik/falcone-serverless-worker@sha256:682acd240806ace76b2bdc13715d4a7f043742b36346856b24f4f02432889af1');
+  assert.equal(worker.image, 'docker.io/gntik/falcone-serverless-worker@sha256:7abf37d46a5b6bb6280769f91b9ef7275fba3802f037427d7ad8fe812780754d');
   assert.equal(controlPlane(staging).env.find(e => e.name === 'FUNCTIONS_BUILDER_IMAGE').value,
-    'ghcr.io/gntik-ai/falcone-function-builder@sha256:cdea2febae916a12b4b82836ad37464c74ebcf75eb1559f8d2f932dc0978bd60');
+    'ghcr.io/gntik-ai/falcone-function-builder@sha256:63c2ef2f9ee4f6efe2f3da5885b53372a513ab02c5aa5ee725b3230a8948cffa');
 });
 
 test('the secrets route is a ClusterIP Service of its own, on the control plane pods only', () => {

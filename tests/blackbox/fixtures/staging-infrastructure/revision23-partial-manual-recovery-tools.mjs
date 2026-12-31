@@ -174,7 +174,11 @@ function runRecovery({
             ...(effectiveRealHelm ? {FALCONE_BBX_REAL_HELM: effectiveRealHelm} : {}),
             FALCONE_BBX_RENDER_MUTATION: renderMutation
           },
-          timeout: 30_000
+          // One recovery attempt renders and validates the whole chart several times.
+          // Even main takes ~28s on a two-CPU host; 30s measures host load rather
+          // than the recovery contract. Keep every state assertion, with room for
+          // the larger runtime dashboard/rules and slower CI YAML decoding.
+          timeout: 120_000
         }
       );
       const traceAfter = fs.readFileSync(tracePath, "utf8");

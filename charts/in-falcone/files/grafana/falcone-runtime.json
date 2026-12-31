@@ -1,0 +1,268 @@
+{
+  "uid": "falcone-runtime",
+  "title": "Falcone - Flows and Functions",
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Runs started per minute",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "sum by (start_type) (((increase(falcone_flow_runs_started_total[5m]) and last_over_time(falcone_flow_runs_started_total[5m] offset 5m)) or (max_over_time(falcone_flow_runs_started_total[5m]) unless last_over_time(falcone_flow_runs_started_total[5m] offset 5m)))) / 5",
+          "legendFormat": "{{start_type}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Runs ended per minute by result",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "sum by (result) (((increase(falcone_flow_runs_ended_total[5m]) and last_over_time(falcone_flow_runs_ended_total[5m] offset 5m)) or (max_over_time(falcone_flow_runs_ended_total[5m]) unless last_over_time(falcone_flow_runs_ended_total[5m] offset 5m)))) / 5",
+          "legendFormat": "{{result}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Active runs",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "expr": "max(falcone_flow_runs_active)",
+          "legendFormat": "active"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Oldest active run (seconds)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "targets": [
+        {
+          "expr": "max(falcone_flow_oldest_active_run_age_seconds)",
+          "legendFormat": "oldest"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Refused starts per minute by reason",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "targets": [
+        {
+          "expr": "sum by (reason) (((increase(falcone_flow_starts_rejected_total[5m]) and last_over_time(falcone_flow_starts_rejected_total[5m] offset 5m)) or (max_over_time(falcone_flow_starts_rejected_total[5m]) unless last_over_time(falcone_flow_starts_rejected_total[5m] offset 5m)))) / 5",
+          "legendFormat": "{{reason}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Schedule delay (seconds)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "targets": [
+        {
+          "expr": "max(falcone_flow_scheduled_start_delay_seconds)",
+          "legendFormat": "delay"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Function calls per minute by result",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "targets": [
+        {
+          "expr": "sum by (result) (((increase(falcone_function_calls_ended_total[5m]) and last_over_time(falcone_function_calls_ended_total[5m] offset 5m)) or (max_over_time(falcone_function_calls_ended_total[5m]) unless last_over_time(falcone_function_calls_ended_total[5m] offset 5m)))) / 5",
+          "legendFormat": "{{result}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Function call duration p50 (seconds)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(falcone_function_call_duration_seconds_bucket[5m])))",
+          "legendFormat": "p50"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Function call duration p95 (seconds)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(falcone_function_call_duration_seconds_bucket[5m])))",
+          "legendFormat": "p95"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Pool full per minute",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(falcone_function_pool_full_total[5m])) * 60",
+          "legendFormat": "refused"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Build totals by language and result",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "targets": [
+        {
+          "expr": "max by (language, result) (falcone_function_builds_ended_total)",
+          "legendFormat": "{{language}} / {{result}}"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Engine last request answered (may be old)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      },
+      "targets": [
+        {
+          "expr": "falcone_flow_engine_last_request_success",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Pool last request answered (may be old)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 48
+      },
+      "targets": [
+        {
+          "expr": "falcone_function_pool_last_request_success",
+          "legendFormat": "{{instance}} / {{pool}}"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "Code cache size (bytes)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 48
+      },
+      "targets": [
+        {
+          "expr": "code_cache_size_bytes{job=\"falcone-functions-pool\"}",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "title": "Code cache removals per minute",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 56
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(code_cache_removals_total{job=\"falcone-functions-pool\"}[5m])) * 60",
+          "legendFormat": "removals"
+        }
+      ]
+    }
+  ]
+}

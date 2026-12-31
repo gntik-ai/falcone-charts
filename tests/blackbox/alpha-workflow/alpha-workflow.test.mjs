@@ -19,13 +19,13 @@ const named = (kind, name) => objects.find(o => o.kind === kind && o.metadata.na
 const deployment = role => named('Deployment', `falcone-bbx-alpha-workflow-${role}`);
 const pod = role => deployment(role).spec.template.spec;
 const wave = object => Number(object.metadata.annotations?.['argocd.argoproj.io/sync-wave'] ?? 0);
-const engineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:d6a014f265bd4ccbf07594b38be3433aa65a8e653b09e2aa2a7766a9b481463a';
+const engineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:767b19f0a68640b171e2f3adaea4c68187e57d14fc469e3ceebfb070376390f3';
 // The engine before this change: the documented way back, no longer rendered.
-const previousBetaEngineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:241d0e02546c5f6eb858cf6fa47da4b767e45ff2e5eda16c10f76c630208d748';
+const previousBetaEngineImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:d6a014f265bd4ccbf07594b38be3433aa65a8e653b09e2aa2a7766a9b481463a';
 // The worker's init stays on the previous engine so the upgrade does not restart the worker.
 const workerHelperImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:1fefafd141b6d029f1fa0b5a3880f702877590b7ab2728bbe24bd0ccde78f039';
 const workerImage = 'ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:35ed6275b9549c374e15f89d9631e580de7e8aa52e9d4f068eb7ae96cb06bed7';
-const migration = named('Job', 'in-falcone-alpha-workflow-migrate-c12f4ac88e43');
+const migration = named('Job', 'in-falcone-alpha-workflow-migrate-ff8da1c08e30');
 const settings = JSON.parse(named('ConfigMap', 'in-falcone-alpha-workflow-settings').data['identity.json']);
 const registration = named('Job', 'in-falcone-alpha-functions-pools-registration');
 const executor = objects.find(o => o.kind === 'Deployment' && o.spec.template.spec.containers.some(c => c.name === 'control-plane-executor'));
@@ -35,10 +35,10 @@ test('beta upgrade creates a new migration Job before replacing engine and worke
   const job = upgraded.find(o => o.kind === 'Job' && o.metadata.name === migration.metadata.name);
   assert.ok(job);
   // A new name avoids patching the previous completed Job's immutable pod template.
-  for (const previous of ['d68c5a93f3b5', 'df048b7ba63e', '2f787f90648e']) {
+  for (const previous of ['d68c5a93f3b5', 'df048b7ba63e', '2f787f90648e', 'c12f4ac88e43']) {
     assert.equal(upgraded.some(o => o.metadata.name === `in-falcone-alpha-workflow-migrate-${previous}`), false);
   }
-  assert.equal(job.metadata.name, 'in-falcone-alpha-workflow-migrate-c12f4ac88e43');
+  assert.equal(job.metadata.name, 'in-falcone-alpha-workflow-migrate-ff8da1c08e30');
   assert.equal(wave(job), 3);
   for (const c of [...job.spec.template.spec.initContainers, ...job.spec.template.spec.containers]) {
     assert.equal(c.image, engineImage);
@@ -87,7 +87,7 @@ test('the older engine stays only in the worker init and the previous one only a
   const rollback = docs.indexOf('Rollback must update');
   assert.ok(rollback > 0);
   assert.ok(docs.slice(rollback).includes(previousBetaEngineImage));
-  assert.ok(docs.slice(rollback).includes('in-falcone-alpha-workflow-migrate-2f787f90648e'));
+  assert.ok(docs.slice(rollback).includes('in-falcone-alpha-workflow-migrate-c12f4ac88e43'));
   assert.equal(staging.text.includes(previousBetaEngineImage.split('@')[1]), false);
   assert.equal(docs.includes('in-falcone-alpha-workflow-migrate-d68c5a93f3b5'), false);
 });
@@ -106,11 +106,11 @@ const unchanged = {
 };
 
 // The named pool's hash includes #206's progress deadline, component-sync startupProbe and settings checksum.
-// #200, #206 and #210 move the Functions pools from worker 0.2.2 to 0.2.6. Only that reference may differ from the
+// #200, #206, #210 and #215 move the Functions pools from worker 0.2.2 to 0.2.7. Only that reference may differ from the
 // recorded bytes, so it is put back before hashing.
 const functionsWorker = digest => `docker.io/gntik/falcone-serverless-worker@sha256:${digest}`;
 const recordedFunctionsWorker = functionsWorker('8b6aef81f474791785dcca3068892d7563e21957f200635aaed4bcfc0a7a42c3');
-const currentFunctionsWorker = functionsWorker('682acd240806ace76b2bdc13715d4a7f043742b36346856b24f4f02432889af1');
+const currentFunctionsWorker = functionsWorker('7abf37d46a5b6bb6280769f91b9ef7275fba3802f037427d7ad8fe812780754d');
 
 test('the original worker and alpha pool keep their bytes; named pools include the RC1 rollout settings', () => {
   assert.equal(staging.text.includes(recordedFunctionsWorker), false);
@@ -125,8 +125,14 @@ function unchangedHashes() {
   const hashes = Object.fromEntries(workloads.map(({kind, metadata}) => {
     const matches = documents.filter(d => d.split('\n').includes(`kind: ${kind}`) && d.split('\n').includes(`  name: ${metadata.name}`));
     assert.equal(matches.length, 1, `${kind}/${metadata.name}`);
+    let document = matches[0];
+    if (metadata.name === 'falcone-bbx-alpha-functions-pool-beta') {
+      const port = ', {name: metrics, containerPort: 9090}';
+      assert.equal(document.split(port).length - 1, 1, 'named pool adds exactly one metrics port');
+      document = document.replace(port, '');
+    }
     // The registration Job follows the control-plane release, which changes on its own.
-    return [`${kind}/${metadata.name}`, sha256(matches[0].replaceAll(controlPlaneImage, 'CONTROL_PLANE_IMAGE')
+    return [`${kind}/${metadata.name}`, sha256(document.replaceAll(controlPlaneImage, 'CONTROL_PLANE_IMAGE')
       .replaceAll(currentFunctionsWorker, recordedFunctionsWorker))];
   }));
   // The control-plane's Functions relay uses the Functions pin; the rest of that Deployment is not Functions'.

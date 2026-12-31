@@ -1,0 +1,8 @@
+{
+  "defaults": {
+    "checksum": "9a763a6a4942cb4fc3229813f93f963b3d96ff8078c28b0351ff954eae9ad825",
+    "priorChecksum": "d38ce106035cc2cb6233db3b8b7ff1226dbcd1b78e46889d13562a82fcd27b71"
+  },
+  "runtimeRules": "1c1661b8a609f4d1cbd348dbf3bd7fec3d10cd6e7af0390860ec47b116a19890",
+  "dashboard": "2f22726cb939d88072afd24aecb4cb5232baa2a54b4f9392ac3bd76129f06938"
+}

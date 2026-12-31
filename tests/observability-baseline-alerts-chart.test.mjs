@@ -37,7 +37,7 @@ test('operator rule is capability-gated and identical to the bundled group', () 
   const { objects } = render(umbrellaChart, ['--api-versions', 'monitoring.coreos.com/v1/PrometheusRule'])
   const operator = objects.find((o) => o.kind === 'PrometheusRule' && o.metadata.name.endsWith('-baseline'))
   assert.ok(operator)
-  assert.deepEqual(operator.spec.groups, [group(objects)])
+  assert.deepEqual(operator.spec.groups, yamlDocuments(config(objects).data['baseline.rules.yml'])[0].groups)
 })
 
 const reloadFlags = ['--enable-feature=auto-reload-config', '--config.auto-reload-interval=30s']
