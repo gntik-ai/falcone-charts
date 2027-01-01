@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { withPriorApisixStandaloneDefault } from './blackbox/fixtures/apisix-standalone-default-snapshot.mjs'
+import { withPriorApisixStandaloneDefault } from './blackbox/fixtures/postgres-table-delete-snapshot.mjs'
 import { assertSuccess, readYaml, repoRoot, run, umbrellaChart, yamlDocuments } from './blackbox/fixtures/blackbox.mjs'
 
 const configName = 'falcone-apisix-standalone'

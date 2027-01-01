@@ -259,6 +259,7 @@ test('staging standalone, bootstrap and executor use every configured verifier s
   assert.deepEqual(standalone.routes.find((entry) => String(entry.id) === '2006').plugins['issuer-jwks-auth'], verifier)
   assert.deepEqual(standalone.routes.find((entry) => String(entry.id) === '2005-data').plugins['issuer-jwks-auth'], verifier)
   assert.deepEqual(standalone.routes.find((entry) => String(entry.id) === '2005-tables').plugins['issuer-jwks-auth'], verifier)
+  assert.deepEqual(standalone.routes.find((entry) => String(entry.id) === '2005-table-delete').plugins['issuer-jwks-auth'], verifier)
   assert.deepEqual(verifier, {
     issuer_base_url: 'https://iam.example.test/auth', jwks_base_url: 'http://keycloak.internal:8080',
     platform_realm: 'custom-platform', audience: 'custom-api', tenant_audience: 'custom-data-api',
@@ -276,7 +277,7 @@ test('staging standalone, bootstrap and executor use every configured verifier s
   assert.equal(policyVerifier.jwksBaseUrl, verifier.jwks_base_url)
 
   const canonical = yamlDocuments(readFileSync(resolve(umbrellaChart, 'files/apisix/standalone/apisix.yaml'), 'utf8'))[0]
-  const withoutBearerRoute = (routes) => withoutRealtimeStreams(routes).filter((entry) => !['2006', '2005-data', '2005-tables'].includes(String(entry.id)))
+  const withoutBearerRoute = (routes) => withoutRealtimeStreams(routes).filter((entry) => !['2006', '2005-data', '2005-tables', '2005-table-delete'].includes(String(entry.id)))
   assert.deepEqual(withoutBearerRoute(standalone.routes), withoutBearerRoute(canonical.routes.map((entry) =>
     JSON.parse(JSON.stringify(entry).replaceAll('.falcone.svc.cluster.local', '.falcone-bbx.svc.cluster.local')))))
 })
@@ -357,11 +358,14 @@ test('staging standalone routes preserve the recorded pre-980 routes except revi
   // The operator reports that the live ConfigMap is this kind route table plus
   // the hand-applied llmwiki route. That live-only route is deliberately absent.
   const canonical = readFileSync(resolve(umbrellaChart, 'files/apisix/standalone/apisix.yaml'), 'utf8')
-  const postgresData = canonical.match(/^  - id: "2005-data"\n[\s\S]*?(?=^  - id: "2006"\n)/gm)
+  const tableDelete = canonical.match(/^  # Delete a table with a signed-in user's token -> executor \(falcone #2400\)\. Same plugins as 2005-tables\.\n  - id: "2005-table-delete"\n[\s\S]*?(?=^  - id: "2006"\n)/gm)
+  assert.equal(tableDelete?.length, 1, 'only one reviewed table-delete route with its leading comment may be added')
+  const withoutTableDelete = canonical.replace(tableDelete[0], '')
+  const postgresData = withoutTableDelete.match(/^  - id: "2005-data"\n[\s\S]*?(?=^  - id: "2006"\n)/gm)
   assert.equal(postgresData?.length, 1, 'only one reviewed Postgres data route may be added')
   const flowHooks = canonical.match(/^  # Public signed webhooks: the executor verifies the signature; no gateway trust\.\n  - id: "2019-flow-hooks"\n[\s\S]*?(?=^  # ---- Flows engine)/gm)
   assert.equal(flowHooks?.length, 1, 'only one reviewed flow-hook route with its leading comment may be added')
-  const withoutAddedRoutes = canonical.replace(postgresData[0], '').replace(flowHooks[0], '')
+  const withoutAddedRoutes = withoutTableDelete.replace(postgresData[0], '').replace(flowHooks[0], '')
   const recordedHash = readFileSync(resolve(repoRoot, 'tests/blackbox/fixtures/mongo-staging-routes.sha256'), 'utf8').split(' ')[0]
   const oldComment = '# falls through to the JWT route -> control-plane.'
   const currentComment = '# falls through to the JWT route (Mongo -> executor).'
