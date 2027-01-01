@@ -31,7 +31,8 @@ test('signed-in administrator table creation routes to executor while other DDL 
   assert.deepEqual(selected.vars, [['uri', '~~', '^/v1/postgres/databases/[^/]+/schemas/[^/]+/tables$']])
   const position = routes.indexOf(selected)
   assert.equal(routes[position - 1].id, '2005-data')
-  assert.equal(String(routes[position + 1].id), '2006')
+  assert.equal(routes[position + 1].id, '2005-table-delete')
+  assert.equal(String(routes[position + 2].id), '2006')
   assert.equal(selectRoute('POST', path, { apikey: 'flc_' })?.id, '2005-key')
 
   for (const [method, uri] of [

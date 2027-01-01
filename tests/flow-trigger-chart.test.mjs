@@ -26,7 +26,9 @@ test('public webhook route strips identity without gateway trust and preserves e
   } } } });
   // Fingerprint of every pre-#198 route, including /v1/flows/*, in original order.
   const source = run('cat', [resolve(umbrellaChart, 'files/apisix/standalone/apisix.yaml')]);
-  assert.equal(createHash('sha256').update(JSON.stringify(yamlDocuments(source.stdout)[0].routes.filter(r => r.id !== routeId))).digest('hex'), '663e98bdb4126691c7d224b5972bb6f9fa4fdd086b3b96a732322ce76b054ce6');
+  const sourceRoutes = yamlDocuments(source.stdout)[0].routes;
+  assert.equal(sourceRoutes.filter(r => r.id === '2005-table-delete').length, 1);
+  assert.equal(createHash('sha256').update(JSON.stringify(sourceRoutes.filter(r => r.id !== routeId && r.id !== '2005-table-delete'))).digest('hex'), '663e98bdb4126691c7d224b5972bb6f9fa4fdd086b3b96a732322ce76b054ce6');
   assert.equal(routes(render(umbrellaChart).objects).filter(r => r.id === routeId).length, 1);
 });
 

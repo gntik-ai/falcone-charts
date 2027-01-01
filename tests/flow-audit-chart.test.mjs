@@ -1,4 +1,4 @@
-import { withPriorApisixStandaloneDefault } from './blackbox/fixtures/apisix-standalone-default-snapshot.mjs'
+import { withPriorApisixStandaloneDefault } from './blackbox/fixtures/postgres-table-delete-snapshot.mjs'
 import { withPriorGatewayFilesChecksum } from './blackbox/fixtures/apisix-gateway-files-checksum-snapshot.mjs'
 import { withPriorBaselineAlerts } from './blackbox/fixtures/baseline-alerts-snapshot.mjs'
 import { withPriorConsolePublication } from './blackbox/fixtures/console-publication-snapshot.mjs'

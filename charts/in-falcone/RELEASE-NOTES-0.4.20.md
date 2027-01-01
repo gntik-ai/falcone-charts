@@ -1,5 +1,18 @@
 # in-falcone 0.4.20 (next unpublished release)
 
+## Signed-in table deletion route (#220)
+
+Route `2005-table-delete` sends `DELETE /v1/postgres/databases/{db}/schemas/{schema}/tables/{table}`
+to the executor with the same authentication, validation and rate limits as table
+creation. Other Postgres DDL remains on the control plane; API-key routing keeps
+its higher priority. The executor returns 404 until falcone#2400 is on staging.
+
+Merge this chart change before a full staging sync, then have falcone#2400 copy
+the merged route file byte for byte and pin the charts merge commit. After both
+are deployed, verify that a signed-in workspace administrator can delete a test
+table and that it disappears from the list. To roll back, revert and fully sync;
+if falcone#2400 has copied the file, revert its copy and charts pin together.
+
 ## Shared JWT policy rollout (#1505)
 
 Both application Deployments now consume the same nine JWT settings from
