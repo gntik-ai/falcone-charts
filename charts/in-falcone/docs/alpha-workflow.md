@@ -7,9 +7,12 @@ mounts or `FLOWS_NATIVE_*` settings. There are no production value changes.
 
 ## Image provenance
 
-For RC 2 item 29 (#236), falcone-staging uses engine tag
-`git-b6f6b1d5c810`, commit `b6f6b1d`, built by `staging-images` run
-53241692477. The administrator checked the digest in the registry.
+For RC 2 items 12, 14 and 29 (#238), falcone-staging uses engine tag
+`git-0d48a35a57b2`, commit `0d48a35`, built by `staging-images` run
+53293161851. The administrator checked the digest in the registry.
+An approval can ask for values and send reminders (falcone-workflow #493).
+A failed run can continue from the step that failed (#495). A step no longer
+reads the whole table of steps (#496, the quicker query tracked in #494).
 A step can name the step that follows when it fails using `onError`
 (falcone-workflow #487). Step names such as `ask`, `format` and `index` work
 in expressions (#485), and a restored database works (#483).
@@ -18,7 +21,7 @@ leases as metrics on port 9464. Delivery is falcone-staging only, risk R2.
 
 | Process | Immutable reference |
 | --- | --- |
-| Engine, its configuration inits and TLS relay, PostgreSQL roles init, migration | `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:a4f7f1ef4d946822e4acd5549a6251dc73de3e070e0d6332b5cbfcfe6c12b4b9` |
+| Engine, its configuration inits and TLS relay, PostgreSQL roles init, migration | `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:ad2b45eebf696f6ade8f0767540282a4f0522ec28c20c7f75c25ddedc562dfa1` |
 | Worker's configuration init | `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:1fefafd141b6d029f1fa0b5a3880f702877590b7ab2728bbe24bd0ccde78f039` |
 | Worker and invoke-credential refresher | `ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:35ed6275b9549c374e15f89d9631e580de7e8aa52e9d4f068eb7ae96cb06bed7` |
 
@@ -36,13 +39,14 @@ client deployed by falcone PR #2224 at `ef98c61` (`git-ef98c61` in staging Argo 
 The existing OpenBao credential seed runs in Argo Sync wave 1. Alpha ExternalSecrets,
 public configuration, relay script, network policies and the engine Certificate
 are wave 2 (the self-signed Issuer is wave 1). The ordinary migration Job is wave 3.
-Its new name, `in-falcone-alpha-workflow-migrate-b6f6b1d5c810`, replaces the previous
-`in-falcone-alpha-workflow-migrate-fbc5be1bf757` name. On the upgrade sync Argo
+Its new name, `in-falcone-alpha-workflow-migrate-0d48a35a57b2`, replaces the previous
+`in-falcone-alpha-workflow-migrate-b6f6b1d5c810` name. On the upgrade sync Argo
 creates a fresh Job rather than updating a completed Job's immutable pod template;
 normal Job health blocks wave 6 until it succeeds. It uses the new engine digest
 for both roles init and migration. Retain the completed Job for inspection; no
 TTL or hook deletion can make its success disappear during the sync.
-This version adds one migration, 011: two indexes, two read policies and
+This engine brings no new migration; the database stays at 011.
+The earlier #236 rollout introduced migration 011: two indexes, two read policies and
 `workflow_metrics_totals()`. The Job grants the function to the runtime role
 itself. A fresh database applies 001–011.
 
@@ -139,7 +143,8 @@ and public trust bundle.
 
 ## Compatibility findings
 
-This engine upgrade adds migration 011: two indexes, two read policies and
+This engine brings no new migration; the database stays at 011.
+The earlier #236 rollout introduced migration 011: two indexes, two read policies and
 `workflow_metrics_totals()`, granted to the runtime role by the migration Job.
 The new engine image was not started or tested against a database here.
 
@@ -180,29 +185,31 @@ a code-level test: the image containers themselves were not started.
 
 Perform a full sync of falcone-staging. Verify that the newly named wave-3 Job
 was created, ran and completed successfully before the new wave-6 engine started.
-On a database at version 010 it applies exactly migration 011; it has nothing to
-apply only once the database is at version 011. Check that the engine
+The database stays at 011; this engine brings no new migration and the Job
+has nothing new to apply. Check that the engine
 is ready and its `image`/`imageID` match the recorded digest, that the worker pod
 is still the same one as before the sync, and that the standing Beta flows finish
 as before. Test one flow with an error exit and one with a step named `ask`.
 Do not treat a retained old completed migration Job as evidence of
 this upgrade.
 
+First let runs using a form, a reminder or a continuation end, because the older
+engine does not know them. Flows without them are not affected.
+
 Rollback must update both the engine image pin and the migration Job name. Revert
 the whole pull request, which restores them together:
 
-* Engine: `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:acf225f08b67ea161df43e75d1f7610f19364a5fc5b88c3cc5e63f0b074d367c`.
-* Migration Job: `in-falcone-alpha-workflow-migrate-fbc5be1bf757`.
+* Engine: `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:a4f7f1ef4d946822e4acd5549a6251dc73de3e070e0d6332b5cbfcfe6c12b4b9`.
+* Migration Job: `in-falcone-alpha-workflow-migrate-b6f6b1d5c810`.
 
 Then perform a full sync. The worker image does not change. The migration Job image
 comes from `betaEngineImage`, including its roles init. Changing that helper alone
 would patch a completed Job's immutable pod template and fail sync in wave 3,
-blocking the wave-6 engine rollback. The revert gives the `fbc5be1bf757` Job its
+blocking the wave-6 engine rollback. The revert gives the `b6f6b1d5c810` Job its
 original template, so a retained one is left as it is.
 
-Migration 011 stays in the database; the older engine does not read it and
-remains compatible. `FalconeScrapeTargetDown` fires again until engine monitoring
-is switched off; the #234 switch also disables native flow worker monitoring.
+Migration 011 stays in the database, which stays at 011; the rollback engine
+knows it. Keep monitoring enabled, including `FalconeScrapeTargetDown`.
 Retain roles, database, OpenBao records and the existing proof configuration. The administrator approves delivery and
 performs a full sync. Verify the migration Job has completed, both engine targets are up,
 `falcone_workflow_*` series are present, no engine alert fires, both engine copies
