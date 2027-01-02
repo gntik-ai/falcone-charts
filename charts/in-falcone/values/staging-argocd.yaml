@@ -41,6 +41,6 @@ workflowWorker:
     repository: ghcr.io/gntik-ai/in-falcone-workflow-worker
 mcp:
   runtimeImage:
-    tag: git-ff0f5a8
+    tag: git-e7a806a
     digest: ""
     repository: ghcr.io/gntik-ai/in-falcone-mcp-runtime
