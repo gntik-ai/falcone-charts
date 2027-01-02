@@ -1,0 +1,146 @@
+{{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
+{{- $message := `{{ range .Alerts }}Alert: {{ .Labels.alertname }} ({{ .Status }})
+Meaning: {{ .Annotations.summary }}
+Since: {{ .StartsAt }}
+First look: {{ if .Annotations.first_check }}{{ .Annotations.first_check }}{{ else }}Check the named component pods, Prometheus targets and runtime dashboard.{{ end }}
+{{ end }}` }}
+{{- $mail := (include "in-falcone.observabilityAlertEmail" . | fromYaml).smtp }}
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: {{ .Release.Name }}-alertmanager-password
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: openbao-backend, kind: ClusterSecretStore}
+  target:
+    name: {{ .Release.Name }}-alertmanager-password
+  data:
+    - secretKey: password
+      remoteRef: {key: alpha/workflow/email, property: password}
+---
+# Merge ignores a missing provider record and still applies the silent config template.
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: {{ .Release.Name }}-alertmanager-config
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: openbao-backend, kind: ClusterSecretStore}
+  data:
+    - secretKey: recipientRecord
+      remoteRef: {key: alpha/observability/alert-email}
+  target:
+    name: {{ .Release.Name }}-alertmanager-config
+    creationPolicy: Owner
+    deletionPolicy: Merge
+    template:
+      engineVersion: v2
+      data:
+        alertmanager.yml: |
+          {{ `{{ $record := index . "recipientRecord" | default "{}" | fromJson }}` }}
+          {{ `{{ $recipient := get $record "recipient" | default "" }}` }}
+          route:
+            receiver: {{ `{{ if $recipient }}email{{ else }}silent{{ end }}` }}
+            group_by: [alertname]
+            group_wait: 30s
+            group_interval: 5m
+            repeat_interval: 12h
+          receivers:
+            - name: silent
+          {{ `{{ if $recipient }}` }}
+            - name: email
+              email_configs:
+                - to: {{ `{{ $recipient | toJson }}` }}
+                  from: {{ $mail.from | quote }}
+                  smarthost: {{ printf "%s:%v" $mail.host $mail.port | quote }}
+                  auth_username: {{ $mail.username | quote }}
+                  auth_password_file: /etc/alertmanager-password/password
+                  require_tls: true
+                  send_resolved: true
+                  headers:
+                    Subject: 'Falcone monitoring notification'
+                  text: {{ printf "{{ %s }}" (toJson (toJson $message)) }}
+                  html: ''
+          {{ `{{ end }}` }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-alertmanager
+  annotations: {argocd.argoproj.io/sync-wave: "3"}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: alertmanager, app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      annotations:
+        checksum/mail-settings: {{ toJson $mail | sha256sum }}
+      labels: {app.kubernetes.io/name: alertmanager, app.kubernetes.io/instance: {{ .Release.Name }}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, fsGroup: 65534, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: alertmanager
+          # v0.28.1 multi-platform release index, pinned independently of mutable tags.
+          image: docker.io/prom/alertmanager@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba
+          # SMTP errors may include a recipient. Suppress process logs rather than expose personal data.
+          command: [/bin/sh, -ec]
+          args: ['exec /bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml --storage.path=/alertmanager --cluster.listen-address= --web.listen-address=:9093 >/dev/null 2>&1']
+          ports: [{name: http, containerPort: 9093}]
+          readinessProbe: {httpGet: {path: /-/ready, port: http}}
+          livenessProbe: {httpGet: {path: /-/healthy, port: http}}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/alertmanager, readOnly: true}
+            - {name: password, mountPath: /etc/alertmanager-password, readOnly: true}
+            - {name: state, mountPath: /alertmanager}
+      volumes:
+        - name: config
+          secret: {secretName: {{ .Release.Name }}-alertmanager-config}
+        - name: password
+          secret: {secretName: {{ .Release.Name }}-alertmanager-password}
+        - name: state
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-alertmanager
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/name: alertmanager, app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports: [{name: http, port: 9093, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-alertmanager
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: alertmanager, app.kubernetes.io/instance: {{ .Release.Name }}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "component-wrapper.selectorLabels" (dict "Values" .Values.observability "Release" .Release "Chart" (dict "Name" "observability")) | nindent 14 }}
+      ports: [{protocol: TCP, port: 9093}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        {{- range $mail.egressCIDRs }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports: [{protocol: TCP, port: {{ $mail.port }}}]
+{{- end }}

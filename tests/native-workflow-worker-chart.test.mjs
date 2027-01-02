@@ -7,7 +7,8 @@ import { render, run, assertSuccess, assertFailure, umbrellaChart } from './blac
 import { trustWorker, workerSettings } from '../charts/in-falcone/files/native-workflow-worker/configure.mjs';
 import { probe, engineAccepts } from '../charts/in-falcone/files/native-workflow-worker/probe.mjs';
 
-const valuesFiles = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]);
+// Isolate the native worker mail contract; observability email has its own integration suite.
+const valuesFiles = [...['staging', 'staging-cluster', 'staging-argocd'].flatMap(n => ['-f', resolve(umbrellaChart, `values/${n}.yaml`)]), '--set', 'global.observabilityAlertEmail.enabled=false'];
 const on = ['--set', 'global.nativeWorkflowWorker.enabled=true'];
 const off = ['--set', 'global.nativeWorkflowWorker.enabled=false'];
 const roleJobOf = objects => objects.find(o => o.kind === 'Job' && o.metadata.name.startsWith('in-falcone-native-workflow-worker-role-'));
@@ -401,10 +402,10 @@ test('the bootstrap never writes the mail record, and no render holds a password
   assert.doesNotMatch(enabled.text, /FLOW_SMTP_PASSWORD(?!_FILE)/);
 });
 
-test('default values and standalone staging render no mail object', () => {
+test('default values and standalone staging with observability email disabled render no mail object', () => {
   const defaults = run('helm', ['template', 'falcone-bbx', umbrellaChart]);
   assertSuccess(defaults, 'default render');
-  for (const text of [defaults.stdout, render(umbrellaChart, stagingOnlyFiles).text]) {
+  for (const text of [defaults.stdout, render(umbrellaChart, [...stagingOnlyFiles, '--set', 'global.observabilityAlertEmail.enabled=false']).text]) {
     assert.doesNotMatch(text, /FLOW_SMTP_|workflow-worker-email|alpha\/workflow\/email|checksum\/mail-settings/);
   }
 });

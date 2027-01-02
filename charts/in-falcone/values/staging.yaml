@@ -1,6 +1,8 @@
 temporal:
   enabled: false
 global:
+  observabilityAlertEmail:
+    enabled: true
   alphaProof:
     enabled: true
     knativeAvailable: false

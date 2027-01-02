@@ -1,5 +1,54 @@
 # in-falcone 0.4.20 (next unpublished release)
 
+## RC 2: email alerts (#225)
+
+Staging enables optional, single-replica Alertmanager 0.28.1 under
+`global.observabilityAlertEmail`; defaults remain off. Prometheus routes its
+existing alerts, grouped by name with 12-hour repeats and resolved notifications.
+Upgrades that reuse older values without the alert-email block (or explicitly
+remove it with null) retain the disabled behavior through shared defaults in
+the parent chart, component-wrapper and OpenBao templates.
+Mail contains only the alert name/state, static meaning, start time and first check.
+The digest-pinned pod is non-root, has a read-only root filesystem and no API token;
+NetworkPolicy admits only Prometheus and permits DNS plus the SMTP port for egress.
+This chart supports only STARTTLS by choice because it always sets `require_tls`
+(staging Resend uses 587). Alertmanager 0.28.1 supports implicit TLS on port 465,
+but requiring STARTTLS there fails unless the server advertises it. The schema
+rejects port 465 and inline recipients/passwords. SMTP logs are suppressed because
+upstream errors can contain recipient data.
+
+The administrator alone fills `secret/alpha/observability/alert-email`, property
+`recipient`. A Secret-backed ESO template selects a silent receiver while this
+record is absent. `creationPolicy: Owner` with `deletionPolicy: Merge` makes the
+ExternalSecret Ready even for a missing provider record and still creates the
+silent config, avoiding a Degraded Argo CD resource or blocked sync wave. The
+separate password ExternalSecret reads `alpha/workflow/email` property `password`
+even with the native worker disabled; its Secret is independent of the worker's.
+Neither record is seeded. Later changes require ESO refresh and Alertmanager
+restart; see docs/runtime-observability.md for exact steps, test and rollback.
+
+New rules detect vanished configured Functions pool targets. Gateway outages use
+the existing `FalconeScrapeTargetDown` rule, avoiding duplicate notifications. Existing rules for failed runs, scheduled-start delay, pool refusal
+counts, control-plane availability and last failed dependency requests are reused.
+Remaining metric gaps: no engine/flow-worker scrape or worker-liveness metric;
+last-request success may be stale; pool refusals do not establish continuous
+fullness for ten minutes or identify a pool; late waits inside runs are not
+measured. No metric is invented. A default-off harmless test alert exercises
+firing and resolved email. Toggling it preserves the Alertmanager pod template
+and notification history; resolution arrives some minutes after sync (Prometheus
+alert expiry plus group_interval), provided Alertmanager has not restarted.
+Active alerts may notify again after a restart without
+retained notification state.
+
+Validation uses rendered default, enabled, test-alert, staging-only and three-file
+Argo-order configurations; amtool 0.28.1 validates silent/email configs and renders
+messages with an extra excluded tenant label, while promtool 3.2.1 runs firing,
+quiet and vanished-target cases in a separate email fixture. No test sends email.
+Deploy only after #222: administrator performs a full falcone-staging sync, checks
+healthy sync without a recipient, then verifies delivery and resolution, clean
+logs and monitoring-check CHECK ALERTS. Disable the switch and sync with pruning
+to roll back; retained OpenBao mail records are not deleted.
+
 ## RC 2: workspace writing roles can deploy Functions on staging (#227)
 
 Staging sets `global.functionBuilds.testers` to `["*"]`, allowing

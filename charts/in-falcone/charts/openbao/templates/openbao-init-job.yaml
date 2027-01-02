@@ -232,7 +232,7 @@ spec:
               bao write auth/kubernetes/role/eso-role \
                 bound_service_account_names='{{ .Values.eso.serviceAccountName | default "eso-openbao-auth" }}' \
                 bound_service_account_namespaces='{{ .Values.eso.namespace | default "eso-system" }}' \
-                policies=platform,functions,gateway,iam,function-invocation,flow-execution-token{{ if eq (include "openbao.alpha.enabled" .) "true" }},alpha-workflow{{ end }} ttl={{ .Values.eso.tokenTTL | default "24h" }} >/dev/null
+                policies=platform,functions,gateway,iam,function-invocation,flow-execution-token{{ if eq (include "openbao.alphaPolicy.enabled" .) "true" }},alpha-workflow{{ end }} ttl={{ .Values.eso.tokenTTL | default "24h" }} >/dev/null
 
               kv_merge secret/platform/postgresql \
                 username="$(cred in-falcone-postgresql POSTGRESQL_USERNAME)" \

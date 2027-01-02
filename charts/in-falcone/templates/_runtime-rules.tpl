@@ -23,6 +23,9 @@
       labels: {severity: warning}
       annotations:
         summary: Too many flow runs failed or timed out
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
+        first_check: Check the runtime failed-run ratio and workflow engine health.
+        {{- end }}
     # Lazy counters may first appear at 1. Include that initial value until a
     # sample from before the window exists; increase alone cannot see it.
     - alert: FalconeFunctionPlatformErrors
@@ -31,34 +34,52 @@
       labels: {severity: warning}
       annotations:
         summary: Function calls failed because of the platform
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
+        first_check: Check Functions worker health and platform-error counters.
+        {{- end }}
     - alert: FalconeFlowStartsRejected
       expr: 'sum(((increase(falcone_flow_starts_rejected_total{reason=~"unavailable|quota"}[{{ $rejectedStartsWindow }}]) and last_over_time(falcone_flow_starts_rejected_total{reason=~"unavailable|quota"}[{{ $rejectedStartsWindow }}] offset {{ $rejectedStartsWindow }})) or (max_over_time(falcone_flow_starts_rejected_total{reason=~"unavailable|quota"}[{{ $rejectedStartsWindow }}]) unless last_over_time(falcone_flow_starts_rejected_total{reason=~"unavailable|quota"}[{{ $rejectedStartsWindow }}] offset {{ $rejectedStartsWindow }})))) >= {{ $rejectedStartsMinimum }}'
       for: 0m
       labels: {severity: warning}
       annotations:
         summary: Flow starts were refused because of availability or quota
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
+        first_check: Check engine availability and workflow quota counters.
+        {{- end }}
     - alert: FalconeFunctionPoolFull
       expr: 'sum(increase(falcone_function_pool_full_total[{{ $poolFullWindow }}])) >= {{ $poolFullMinimum }}'
       for: 0m
       labels: {severity: warning}
       annotations:
         summary: Functions pools refused calls because they were full
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
+        first_check: Check Functions pool worker capacity and refused-call counters.
+        {{- end }}
     - alert: FalconeFlowRunOld
       expr: 'max(falcone_flow_oldest_active_run_age_seconds) > {{ $oldestRunSeconds }}'
       for: 0m
       labels: {severity: warning}
       annotations:
         summary: An unfinished flow run is old; runs waiting for approval may be old
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
+        first_check: Check active-run age; confirm whether runs are waiting for approval.
+        {{- end }}
     - alert: FalconeFlowScheduleDelayed
       expr: 'max(falcone_flow_scheduled_start_delay_seconds) > {{ $scheduleDelaySeconds }}'
       for: {{ $scheduleDelayFor }}
       labels: {severity: warning}
       annotations:
         summary: Scheduled flow starts are late
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
+        first_check: Check workflow scheduler and engine health, then the scheduled-start delay.
+        {{- end }}
     - alert: FalconeRuntimeDependencyUnreachable
       expr: 'falcone_flow_engine_last_request_success == 0 or falcone_function_pool_last_request_success == 0'
       for: {{ $dependencyFor }}
       labels: {severity: critical}
       annotations:
         summary: The engine or a Functions pool did not answer the last request; this value may be old
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
+        first_check: Check engine and Functions pool reachability; the last-request gauge may be stale.
+        {{- end }}
 {{- end -}}

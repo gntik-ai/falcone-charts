@@ -1,3 +1,8 @@
+{{/* ESO needs the alpha read policy for optional observability even without alpha workers. */}}
+{{- define "openbao.alphaPolicy.enabled" -}}
+{{- if or (eq (include "openbao.alpha.enabled" .) "true") (include "openbao.observabilityAlertEmail" . | fromYaml).enabled -}}true{{- end -}}
+{{- end -}}
+
 {{/* This exact-path read policy is bound only to ESO, never platform-role. */}}
 {{- define "openbao.policy.functionInvocation" -}}
 path "secret/data/{{ (.Values.global.functionInvocation | default dict).remoteKey | default "control-plane/function-invocation" }}" {
@@ -18,7 +23,7 @@ path "secret/data/alpha/workflow/{{ $record }}" {
   capabilities = ["read"]
 }
 {{ end }}
-{{- if eq (include "in-falcone.nativeWorkflowWorker.email.enabled" .) "true" }}
+{{- if and (eq (include "in-falcone.nativeWorkflowWorker.email.enabled" .) "true") (not (include "openbao.observabilityAlertEmail" . | fromYaml).enabled) }}
 path "secret/data/alpha/workflow/email" {
   capabilities = ["read"]
 }
@@ -37,6 +42,14 @@ path "secret/data/alpha/functions/{{ $pool.record }}" {
 {{ end }}
 {{ end }}
 {{ end }}
+{{- if (include "openbao.observabilityAlertEmail" . | fromYaml).enabled }}
+path "secret/data/alpha/workflow/email" {
+  capabilities = ["read"]
+}
+path "secret/data/alpha/observability/alert-email" {
+  capabilities = ["read"]
+}
+{{- end }}
 {{- if eq (include "in-falcone.alphaProof.enabled" .) "true" }}
 {{ range $record := list "functions/operator" "functions/test" "dry-run/operator" "flows/operator" "flows/test" }}
 path "secret/data/{{ $.Values.global.alphaProof.baoPath }}/{{ $record }}" {
@@ -61,7 +74,7 @@ bao policy write function-invocation "$invocation_dir/policy.hcl" >/dev/null 2>&
   echo "Function invocation signer policy provisioning failed" >&2; exit 1;
 }
 rm -f "$invocation_dir/policy.hcl"
-{{- if eq (include "openbao.alpha.enabled" .) "true" }}
+{{- if eq (include "openbao.alphaPolicy.enabled" .) "true" }}
 cat > "$invocation_dir/alpha-policy.hcl" <<'FALCONE_ALPHA_POLICY'
 {{ include "openbao.policy.alpha" . }}
 FALCONE_ALPHA_POLICY

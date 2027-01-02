@@ -414,3 +414,9 @@ pre-upgrade hooks, which Argo CD runs as PreSync). Returns "true" or "".
 {{- define "in-falcone.isUpgrade" -}}
 {{- if or .Release.IsUpgrade (dig "gitops" "upgradeSemantics" false (.Values.global | default dict)) -}}true{{- end -}}
 {{- end -}}
+
+{{/* Reused release values may predate the optional alert-email block. */}}
+{{- define "in-falcone.observabilityAlertEmail" -}}
+{{- $defaults := dict "enabled" false "testAlert" false "smtp" (dict "host" "smtp.resend.com" "port" 587 "security" "starttls" "username" "resend" "from" "falcone@gntik.ai" "egressCIDRs" (list "0.0.0.0/0")) -}}
+{{- mergeOverwrite $defaults (dig "observabilityAlertEmail" (dict) (.Values.global | default dict) | default dict) | toYaml -}}
+{{- end -}}
