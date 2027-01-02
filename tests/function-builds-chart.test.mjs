@@ -53,7 +53,7 @@ test('control plane receives build contract and TLS references only when enabled
   const pod = cp.spec.template.spec;
   const env = Object.fromEntries(pod.containers.find(c => c.name === 'control-plane').env.map(e => [e.name, e.value ?? e.valueFrom]));
   assert.equal(env.FUNCTIONS_SOURCE_BUILD, 'beta');
-  assert.equal(env.FUNCTIONS_SOURCE_BUILD_TESTERS, 'superadmin,falcone-tester,falcone-developer');
+  assert.equal(env.FUNCTIONS_SOURCE_BUILD_TESTERS, '*');
   assert.equal(env.FUNCTIONS_BUILD_NAMESPACE, namespace);
   assert.equal(env.FUNCTIONS_BUILDER_IMAGE, image);
   assert.equal(env.FUNCTIONS_BUILD_MAX_CONCURRENT, '2');
@@ -96,7 +96,10 @@ test('the previous builder digest remains only as the documented way back', () =
 test('documentation explicitly limits the beta', () => {
   const docs = readFileSync(resolve(umbrellaChart, 'docs/alpha-functions.md'), 'utf8');
   assert.match(docs, /not security-qualified/);
-  assert.match(docs, /named testers only/);
+  assert.match(docs, /workspace_owner.*workspace_admin.*workspace_developer/s);
+  assert.match(docs, /verified binding/);
+  assert.match(docs, /older Falcone reads `"\*"` as a user name/);
+  assert.match(docs, /testers: \["superadmin", "falcone-tester", "falcone-developer"\]/);
 });
 
 test('TLS relay refuses unrelated routes and forwards uploads only to loopback', () => {
@@ -209,5 +212,32 @@ test('defaults remain off and other current values renders match an explicit bui
     const values = ['-f', resolve(umbrellaChart, 'values', file)];
     assert.equal(render(umbrellaChart, values).text,
       render(umbrellaChart, [...values, '--set', 'global.functionBuilds.enabled=false']).text, file);
+  }
+});
+
+
+test('tester lists accept names, nobody, or the single wildcard without other render changes', () => {
+  const names = ['superadmin', 'falcone-tester', 'falcone-developer'];
+  for (const testers of [names, [], ['*']]) {
+    const rendered = render(umbrellaChart, [...args, '--set-json',
+      `global.functionBuilds.testers=${JSON.stringify(testers)}`]);
+    const objects = structuredClone(rendered.objects);
+    const deployment = objects.find(o => o.kind === 'Deployment' &&
+      o.spec.template.spec.containers.some(c => c.name === 'control-plane'));
+    const env = deployment.spec.template.spec.containers.find(c => c.name === 'control-plane')
+      .env.find(e => e.name === 'FUNCTIONS_SOURCE_BUILD_TESTERS');
+    assert.equal(env.value, testers.join(','));
+    env.value = '*';
+    assert.deepEqual(objects, on.objects, 'only FUNCTIONS_SOURCE_BUILD_TESTERS may differ');
+  }
+});
+
+test('schema refuses mixed, duplicate and embedded tester wildcards', () => {
+  for (const testers of [['*', 'name'], ['name', '*'], ['*', '*'], ['name*']]) {
+    const result = run('helm', ['template', 'falcone-bbx', umbrellaChart, ...args,
+      '--set-json', `global.functionBuilds.testers=${JSON.stringify(testers)}`]);
+    assert.notEqual(result.status, 0, JSON.stringify(testers));
+    assert.match(result.stderr, /schema/i);
+    assert.match(result.stderr, /testers/);
   }
 });
