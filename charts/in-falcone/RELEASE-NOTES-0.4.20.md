@@ -5,12 +5,17 @@
 Staging enables optional, single-replica Alertmanager 0.28.1 under
 `global.observabilityAlertEmail`; defaults remain off. Prometheus routes its
 existing alerts, grouped by name with 12-hour repeats and resolved notifications.
+Upgrades that reuse older values without the alert-email block (or explicitly
+remove it with null) retain the disabled behavior through shared defaults in
+the parent chart, component-wrapper and OpenBao templates.
 Mail contains only the alert name/state, static meaning, start time and first check.
 The digest-pinned pod is non-root, has a read-only root filesystem and no API token;
 NetworkPolicy admits only Prometheus and permits DNS plus the SMTP port for egress.
-STARTTLS is required (staging Resend uses 587); unsupported implicit TLS and inline
-recipients/passwords are schema errors. SMTP logs are suppressed because upstream
-errors can contain recipient data.
+This chart supports only STARTTLS by choice because it always sets `require_tls`
+(staging Resend uses 587). Alertmanager 0.28.1 supports implicit TLS on port 465,
+but requiring STARTTLS there fails unless the server advertises it. The schema
+rejects port 465 and inline recipients/passwords. SMTP logs are suppressed because
+upstream errors can contain recipient data.
 
 The administrator alone fills `secret/alpha/observability/alert-email`, property
 `recipient`. A Secret-backed ESO template selects a silent receiver while this

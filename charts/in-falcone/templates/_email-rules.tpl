@@ -10,7 +10,7 @@
         summary: No Functions worker metrics target is answering, or all targets vanished
         first_check: Check Functions pool pods, endpoints and scrape discovery.
     {{- end }}
-    {{- if .Values.global.observabilityAlertEmail.testAlert }}
+    {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).testAlert }}
     - alert: FalconeEmailTest
       expr: vector(1)
       for: 0m

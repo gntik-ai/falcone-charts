@@ -1,6 +1,6 @@
 {{/* ESO needs the alpha read policy for optional observability even without alpha workers. */}}
 {{- define "openbao.alphaPolicy.enabled" -}}
-{{- if or (eq (include "openbao.alpha.enabled" .) "true") .Values.global.observabilityAlertEmail.enabled -}}true{{- end -}}
+{{- if or (eq (include "openbao.alpha.enabled" .) "true") (include "openbao.observabilityAlertEmail" . | fromYaml).enabled -}}true{{- end -}}
 {{- end -}}
 
 {{/* This exact-path read policy is bound only to ESO, never platform-role. */}}
@@ -23,7 +23,7 @@ path "secret/data/alpha/workflow/{{ $record }}" {
   capabilities = ["read"]
 }
 {{ end }}
-{{- if and (eq (include "in-falcone.nativeWorkflowWorker.email.enabled" .) "true") (not .Values.global.observabilityAlertEmail.enabled) }}
+{{- if and (eq (include "in-falcone.nativeWorkflowWorker.email.enabled" .) "true") (not (include "openbao.observabilityAlertEmail" . | fromYaml).enabled) }}
 path "secret/data/alpha/workflow/email" {
   capabilities = ["read"]
 }
@@ -42,7 +42,7 @@ path "secret/data/alpha/functions/{{ $pool.record }}" {
 {{ end }}
 {{ end }}
 {{ end }}
-{{- if .Values.global.observabilityAlertEmail.enabled }}
+{{- if (include "openbao.observabilityAlertEmail" . | fromYaml).enabled }}
 path "secret/data/alpha/workflow/email" {
   capabilities = ["read"]
 }

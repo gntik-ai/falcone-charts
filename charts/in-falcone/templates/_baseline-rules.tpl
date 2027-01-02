@@ -28,7 +28,7 @@
       labels: {severity: warning}
       annotations:
         summary: A Falcone scrape target is down
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check Prometheus targets, then the affected component pods and metrics endpoints.
         {{- end }}
     - alert: FalconeControlPlaneUnavailable
@@ -37,7 +37,7 @@
       labels: {severity: critical}
       annotations:
         summary: No control-plane metrics target is up
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check control-plane pods, readiness and metrics service endpoints.
         {{- end }}
     - alert: FalconeExecutorUnavailable
@@ -46,7 +46,7 @@
       labels: {severity: critical}
       annotations:
         summary: No control-plane-executor metrics target is up
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check control-plane-executor pods, readiness and metrics service endpoints.
         {{- end }}
     - alert: FalconeHighErrorRatio
@@ -55,7 +55,7 @@
       labels: {severity: warning}
       annotations:
         summary: Falcone HTTP 5xx ratio is above the threshold
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check control-plane error counters and recent deployment changes.
         {{- end }}
     - alert: FalconeGatewayHighErrorRatio
@@ -64,7 +64,7 @@
       labels: {severity: warning}
       annotations:
         summary: Gateway 5xx ratio is above the threshold
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check gateway upstream health and recent routing changes.
         {{- end }}
     - alert: FalconeLatencyObjectiveBreach
@@ -73,7 +73,7 @@
       labels: {severity: warning}
       annotations:
         summary: Too many Falcone requests are slower than the latency threshold
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check latency dashboard panels and downstream service health.
         {{- end }}
     - alert: FalconeTSDBHeadSeriesOverBudget
@@ -82,7 +82,7 @@
       labels: {severity: warning}
       annotations:
         summary: Prometheus head series exceed the configured budget
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check Prometheus series counts and newly added metric labels.
         {{- end }}
     - alert: FalconeScrapeSampleLimitHit
@@ -91,7 +91,7 @@
       labels: {severity: warning}
       annotations:
         summary: A scrape exceeded observability.scrapeLimits.sampleLimit and was rejected
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check rejected scrapes and metric cardinality before raising the sample limit.
         {{- end }}
     - alert: FalconeRuleEvaluationFailures
@@ -100,7 +100,7 @@
       labels: {severity: warning}
       annotations:
         summary: Prometheus rule evaluation is failing
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check Prometheus rule evaluation status and rule syntax.
         {{- end }}
     - alert: FalconePrometheusConfigReloadFailed
@@ -109,7 +109,7 @@
       labels: {severity: warning}
       annotations:
         summary: Prometheus failed to reload its configuration
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check Prometheus configuration validation and mounted rule files.
         {{- end }}
     - alert: FalconeSecretBackendAuthDegraded
@@ -118,7 +118,7 @@
       labels: {severity: critical}
       annotations:
         summary: Control-plane secret-backend authentication is degraded
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check OpenBao availability and the control-plane authentication role.
         {{- end }}
     - alert: FalconeSecretBackendAuthFailing
@@ -127,7 +127,7 @@
       labels: {severity: warning}
       annotations:
         summary: Control-plane secret-backend authentication is failing repeatedly
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check OpenBao authentication failure counters and role configuration.
         {{- end }}
 {{- end -}}

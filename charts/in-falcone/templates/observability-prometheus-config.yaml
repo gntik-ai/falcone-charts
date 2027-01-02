@@ -33,7 +33,7 @@ data:
       evaluation_interval: 30s
       external_labels:
         cluster: in-falcone
-    {{- if or $alertsEnabled $baselineEnabled .Values.global.observabilityAlertEmail.enabled }}
+    {{- if or $alertsEnabled $baselineEnabled (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
     rule_files:
       {{- if $alertsEnabled }}
       - /etc/prometheus/flow-audit.rules.yml
@@ -41,11 +41,11 @@ data:
       {{- if $baselineEnabled }}
       - /etc/prometheus/baseline.rules.yml
       {{- end }}
-      {{- if .Values.global.observabilityAlertEmail.enabled }}
+      {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
       - /etc/prometheus/email.rules.yml
       {{- end }}
     {{- end }}
-    {{- if .Values.global.observabilityAlertEmail.enabled }}
+    {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
     alerting:
       alertmanagers:
         - static_configs:
@@ -99,7 +99,7 @@ data:
             regex: metrics
           - source_labels: [__meta_kubernetes_pod_name]
             target_label: pod
-          {{- if .Values.global.observabilityAlertEmail.enabled }}
+          {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
           - source_labels: [__meta_kubernetes_pod_label_falcone_dev_functions_pool]
             target_label: pool
           {{- end }}
@@ -111,7 +111,7 @@ data:
               {{- end }}
             type: A
             port: 9090
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         relabel_configs:
           {{- range $pool := $pools }}
           - source_labels: [__meta_dns_name]
@@ -182,7 +182,7 @@ data:
 {{ include "in-falcone.runtimeRules" . | indent 6 }}
   {{- end }}
 
-  {{- if .Values.global.observabilityAlertEmail.enabled }}
+  {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
   email.rules.yml: |
     groups:
 {{ include "in-falcone.emailRules" . | indent 6 }}

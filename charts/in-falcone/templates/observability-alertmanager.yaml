@@ -1,10 +1,10 @@
-{{- if .Values.global.observabilityAlertEmail.enabled }}
+{{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
 {{- $message := `{{ range .Alerts }}Alert: {{ .Labels.alertname }} ({{ .Status }})
 Meaning: {{ .Annotations.summary }}
 Since: {{ .StartsAt }}
 First look: {{ if .Annotations.first_check }}{{ .Annotations.first_check }}{{ else }}Check the named component pods, Prometheus targets and runtime dashboard.{{ end }}
 {{ end }}` }}
-{{- $mail := .Values.global.observabilityAlertEmail.smtp }}
+{{- $mail := (include "in-falcone.observabilityAlertEmail" . | fromYaml).smtp }}
 apiVersion: external-secrets.io/v1beta1
 kind: ExternalSecret
 metadata:

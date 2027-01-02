@@ -105,8 +105,10 @@ shared with the OpenBao subchart so policy provisioning follows the same switch.
 Prometheus sends all its existing alerts to this instance. The optional operator
 Prometheus is not configured to send to it. SMTP settings are under
 `global.observabilityAlertEmail.smtp`: host, port, security, username and from.
-Alertmanager supports STARTTLS here, with certificate verification and required
-TLS; use port 587 for staging Resend. Implicit TLS on port 465, plaintext security,
+This chart supports only STARTTLS by choice: it always sets `require_tls: true`
+and verifies certificates; use port 587 for staging Resend. Alertmanager 0.28.1
+can open implicit TLS on port 465, but requiring STARTTLS on that connection
+fails if the server does not advertise it. Port 465, plaintext security,
 inline passwords and recipients are rejected by the schema. The native worker
 continues using its existing implicit-TLS settings and its own Secret.
 

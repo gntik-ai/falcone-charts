@@ -80,3 +80,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "component-wrapper.jwtEnvNames" -}}
 {{- list "KEYCLOAK_JWKS_URL" "KEYCLOAK_ISSUER" "KEYCLOAK_AUDIENCE" "KEYCLOAK_TENANT_AUDIENCE" "KEYCLOAK_ENFORCE_TENANT_AUDIENCE" "KEYCLOAK_TRUSTED_REALM_BASES" "KEYCLOAK_PLATFORM_REALM" "KEYCLOAK_PLATFORM_AUDIENCES" "KEYCLOAK_ALLOW_TENANT_REALMS" | toJson -}}
 {{- end -}}
+
+{{/* Reused release values may predate the optional alert-email block. */}}
+{{- define "component-wrapper.observabilityAlertEmail" -}}
+{{- $defaults := dict "enabled" false "testAlert" false "smtp" (dict "host" "smtp.resend.com" "port" 587 "security" "starttls" "username" "resend" "from" "falcone@gntik.ai" "egressCIDRs" (list "0.0.0.0/0")) -}}
+{{- mergeOverwrite $defaults (dig "observabilityAlertEmail" (dict) (.Values.global | default dict) | default dict) | toYaml -}}
+{{- end -}}

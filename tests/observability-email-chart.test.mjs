@@ -40,6 +40,11 @@ test('email off adds no resources, routing, rules, policy grants or notification
   assert.doesNotMatch(text, /secret\/data\/alpha\/observability\/alert-email|Harmless email delivery test|First look:/)
 })
 
+test('a removed alert-email block preserves the default disabled render', () => {
+  const defaults = render(umbrellaChart).text
+  assert.equal(render(umbrellaChart, ['--set', 'global.observabilityAlertEmail=null']).text, defaults)
+})
+
 for (const [name, args] of [['on', on], ['staging alone', staging.slice(0, 2)], ['Argo staging order', staging]]) {
   test(`${name}: isolated hardened Alertmanager and independent password Secret`, () => {
     const { objects } = render(umbrellaChart, args)

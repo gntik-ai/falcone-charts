@@ -23,7 +23,7 @@
       labels: {severity: warning}
       annotations:
         summary: Too many flow runs failed or timed out
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check the runtime failed-run ratio and workflow engine health.
         {{- end }}
     # Lazy counters may first appear at 1. Include that initial value until a
@@ -34,7 +34,7 @@
       labels: {severity: warning}
       annotations:
         summary: Function calls failed because of the platform
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check Functions worker health and platform-error counters.
         {{- end }}
     - alert: FalconeFlowStartsRejected
@@ -43,7 +43,7 @@
       labels: {severity: warning}
       annotations:
         summary: Flow starts were refused because of availability or quota
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check engine availability and workflow quota counters.
         {{- end }}
     - alert: FalconeFunctionPoolFull
@@ -52,7 +52,7 @@
       labels: {severity: warning}
       annotations:
         summary: Functions pools refused calls because they were full
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check Functions pool worker capacity and refused-call counters.
         {{- end }}
     - alert: FalconeFlowRunOld
@@ -61,7 +61,7 @@
       labels: {severity: warning}
       annotations:
         summary: An unfinished flow run is old; runs waiting for approval may be old
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check active-run age; confirm whether runs are waiting for approval.
         {{- end }}
     - alert: FalconeFlowScheduleDelayed
@@ -70,7 +70,7 @@
       labels: {severity: warning}
       annotations:
         summary: Scheduled flow starts are late
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check workflow scheduler and engine health, then the scheduled-start delay.
         {{- end }}
     - alert: FalconeRuntimeDependencyUnreachable
@@ -79,7 +79,7 @@
       labels: {severity: critical}
       annotations:
         summary: The engine or a Functions pool did not answer the last request; this value may be old
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check engine and Functions pool reachability; the last-request gauge may be stale.
         {{- end }}
 {{- end -}}

@@ -9,7 +9,7 @@
       labels: {severity: warning}
       annotations:
         summary: Flow audit outbox backlog is growing
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check audit relay health and pending outbox counts.
         {{- end }}
     - alert: FalconeFlowAuditFailed
@@ -18,7 +18,7 @@
       labels: {severity: critical}
       annotations:
         summary: Flow audit outbox has exhausted deliveries
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check audit relay delivery failures and broker availability.
         {{- end }}
     - alert: FalconeFlowAuditRelayStale
@@ -27,7 +27,7 @@
       labels: {severity: warning}
       annotations:
         summary: Flow audit relay has not completed a successful tick
-        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}
         first_check: Check audit relay pods and its last successful tick.
         {{- end }}
 {{- end -}}

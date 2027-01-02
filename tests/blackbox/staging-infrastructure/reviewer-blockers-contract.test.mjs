@@ -566,15 +566,18 @@ for (const alphaEnabled of [alphaBootstrapEnabled, !alphaBootstrapEnabled]) {
       ? ['credentials', 'database', 'platform']
         .map((name) => `ExternalSecret/in-falcone-staging/alpha-proof-${name}`)
       : []
+    const alertEmailNames = readYaml(stagingValues).global?.observabilityAlertEmail?.enabled
+      ? ['config', 'password'].map((name) => `ExternalSecret/in-falcone-staging/falcone-bbx-alertmanager-${name}`)
+      : []
     const expected = fixture.falconeIntegrationResources
       .map((object) => `${object.kind}/${object.namespace ?? 'in-falcone-staging'}/${object.name}`)
       // Preserve the historical inventory; #972, #975 and #976 add these integrations.
       .concat('ExternalSecret/in-falcone-staging/platform-function-invocation',
         'ExternalSecret/in-falcone-staging/iam-invitation-email-hmac',
-        'ExternalSecret/in-falcone-staging/flows-execution-token', ...alphaNames, ...nativeNames, ...proofNames)
+        'ExternalSecret/in-falcone-staging/flows-execution-token', ...alphaNames, ...nativeNames, ...proofNames, ...alertEmailNames)
       .sort()
     assert.deepEqual(integrations, expected)
-    assert.equal(objects.filter((object) => object.kind === 'ExternalSecret').length, 17 + alphaNames.length + nativeNames.length + proofNames.length)
+    assert.equal(objects.filter((object) => object.kind === 'ExternalSecret').length, 17 + alphaNames.length + nativeNames.length + proofNames.length + alertEmailNames.length)
     assertInvitationHmacExternalSecret(objects, 'in-falcone-staging', false)
     const signer = named(objects, 'ExternalSecret', 'platform-function-invocation', 'in-falcone-staging')
     assert.deepEqual(signer.spec.secretStoreRef,
