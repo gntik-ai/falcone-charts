@@ -33,7 +33,7 @@ data:
       evaluation_interval: 30s
       external_labels:
         cluster: in-falcone
-    {{- if or $alertsEnabled $baselineEnabled }}
+    {{- if or $alertsEnabled $baselineEnabled .Values.global.observabilityAlertEmail.enabled }}
     rule_files:
       {{- if $alertsEnabled }}
       - /etc/prometheus/flow-audit.rules.yml
@@ -41,6 +41,15 @@ data:
       {{- if $baselineEnabled }}
       - /etc/prometheus/baseline.rules.yml
       {{- end }}
+      {{- if .Values.global.observabilityAlertEmail.enabled }}
+      - /etc/prometheus/email.rules.yml
+      {{- end }}
+    {{- end }}
+    {{- if .Values.global.observabilityAlertEmail.enabled }}
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets: ['{{ .Release.Name }}-alertmanager:9093']
     {{- end }}
     scrape_configs:
       - job_name: prometheus
@@ -90,6 +99,10 @@ data:
             regex: metrics
           - source_labels: [__meta_kubernetes_pod_name]
             target_label: pod
+          {{- if .Values.global.observabilityAlertEmail.enabled }}
+          - source_labels: [__meta_kubernetes_pod_label_falcone_dev_functions_pool]
+            target_label: pool
+          {{- end }}
         {{- else }}
         dns_sd_configs:
           - names:
@@ -98,6 +111,15 @@ data:
               {{- end }}
             type: A
             port: 9090
+        {{- if .Values.global.observabilityAlertEmail.enabled }}
+        relabel_configs:
+          {{- range $pool := $pools }}
+          - source_labels: [__meta_dns_name]
+            regex: {{ printf "%s\\.?" (regexQuoteMeta (printf "%s.%s.svc.cluster.local" (include "in-falcone.functionsPoolMetricsServiceName" $pool.base) $ns)) | quote }}
+            target_label: pool
+            replacement: {{ $pool.name | quote }}
+          {{- end }}
+        {{- end }}
         {{- end }}
       {{- end }}
       - job_name: falcone-apisix
@@ -158,4 +180,10 @@ data:
     groups:
 {{ include "in-falcone.baselineRules" . | indent 6 }}
 {{ include "in-falcone.runtimeRules" . | indent 6 }}
+  {{- end }}
+
+  {{- if .Values.global.observabilityAlertEmail.enabled }}
+  email.rules.yml: |
+    groups:
+{{ include "in-falcone.emailRules" . | indent 6 }}
   {{- end }}

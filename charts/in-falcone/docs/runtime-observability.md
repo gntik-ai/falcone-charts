@@ -37,7 +37,7 @@ continue displaying counts. Reverting and syncing makes counts public again.
 The bundled Prometheus configuration and the capability-gated PrometheusRule share
 `in-falcone.runtimeRules`, in group `falcone-runtime`. The group follows
 `observability.alerts.enabled`; thresholds, windows and hold times are under
-`observability.alerts.runtime` in values.yaml. Notifications are not configured.
+`observability.alerts.runtime` in values.yaml. Optional email routing is described below.
 
 Event counters use increase per target before aggregation, so a reset in one pod
 cannot hide an increase in another. The failed-run, rejected-start and
@@ -95,3 +95,118 @@ Jobs and one failed Job are retained. Prometheus and Grafana remain internal.
 
 To switch it off, set `observability.check.enabled: false` in staging values and
 run a full sync. Defaults and production leave it disabled.
+
+## Email alerts (RC 2, staging)
+
+`global.observabilityAlertEmail.enabled` is false by default and true in
+`values/staging.yaml`. It adds one digest-pinned Alertmanager 0.28.1 replica,
+internal Service, NetworkPolicy and two ExternalSecrets. This global setting is
+shared with the OpenBao subchart so policy provisioning follows the same switch.
+Prometheus sends all its existing alerts to this instance. The optional operator
+Prometheus is not configured to send to it. SMTP settings are under
+`global.observabilityAlertEmail.smtp`: host, port, security, username and from.
+Alertmanager supports STARTTLS here, with certificate verification and required
+TLS; use port 587 for staging Resend. Implicit TLS on port 465, plaintext security,
+inline passwords and recipients are rejected by the schema. The native worker
+continues using its existing implicit-TLS settings and its own Secret.
+
+Only the administrator enters personal data. Fill OpenBao KV v2 mount `secret`,
+record **`alpha/observability/alert-email`**, property **`recipient`**. Do not put
+the recipient in values, Git, command arguments, bootstrap code or tickets.
+The password is property `password` of the existing **`alpha/workflow/email`**
+record (KV v2 API path `secret/data/alpha/workflow/email`). Staging reuses this
+password, but `<release>-alertmanager-password` independently creates its own
+Secret even when the native worker is disabled. Neither Alertmanager Secret is
+mounted by the worker; the worker's Secret remains conditional on that worker.
+No bootstrap writes either mail record.
+
+The recipient ExternalSecret reads the whole record, uses `creationPolicy: Owner`
+and **`deletionPolicy: Merge`**, and always templates `alertmanager.yml` into a
+Secret. In ESO v0.9 and later, Merge tolerates `NoSecretError` from an absent
+provider record and continues template evaluation with an empty map. An absent
+record or empty recipient selects a `silent` receiver with no email configuration.
+Thus the ExternalSecret is Ready and Alertmanager starts even before the record
+exists; no failing recipient ExternalSecret holds Argo CD's later waves. This
+also avoids requiring metadata listing permission. See the [ESO controller missing-record handling](https://github.com/external-secrets/external-secrets/blob/v0.9.0/pkg/controllers/externalsecret/externalsecret_controller_secret.go). Authentication/authorization
+failures are still real failures, not treated as an absent recipient. The SMTP
+password record must already exist, as it does for the staging native worker.
+
+The actual configuration and recipient exist only in the generated Secret, never
+in a ConfigMap or pod arguments. SMTP failures can include addresses in upstream
+Alertmanager log messages, so the container deliberately discards process stdout
+and stderr. Use its health probes and Prometheus alert state for diagnosis; do
+not enable debug logs or print its config Secret. Prometheus receives no recipient
+or password. NetworkPolicy allows ingress only from this release's Prometheus
+selector in the same namespace. Egress allows kube-system kube-dns on UDP/TCP 53
+and the configured SMTP TCP port only. `smtp.egressCIDRs` can restrict relay
+addresses; its default permits any IPv4 destination on that one SMTP port because
+the external relay's DNS addresses can change. NetworkPolicy requires an enforcing
+CNI; update DNS selectors if the cluster uses a different DNS deployment.
+
+Notifications group by alert name across instances, repeat every 12 hours, and
+send a resolution. The fixed message fields are alert name and state, meaning
+(static rule summary), start time, and first check. No label dump, tenant/workspace
+identifier, input, secret or token is included. Alertmanager state uses an emptyDir;
+restarting it loses notification history. An alert still active may be sent again
+after Alertmanager or Prometheus restarts when state is not retained.
+
+Existing rules remain authoritative for failed-run share, scheduled starts more
+than 120 seconds late, pool refusal counts, the last engine/pool request, and
+control-plane availability. The existing `FalconeScrapeTargetDown` rule covers
+gateway outages: its static `falcone-apisix` target reports `up=0` when down.
+There is no second gateway rule or duplicate notification. New email-only rules
+cover each configured Functions pool with no answering metrics
+target for five minutes, including targets that vanished from discovery. The
+existing target-down rule covers individual workers that still have an `up=0`
+series. The pool label used to detect a vanished pool is never included in email.
+There is no invented worker or timer metric: the workflow engine and flow workers
+still expose no scrape endpoint, and the engine's last-request gauge may be old.
+There is no flow-worker liveness metric. `falcone_function_pool_full_total` counts
+refused calls without pool identity; five refusals in ten minutes cannot establish
+continuous fullness for ten minutes or identify the full pool. There is no metric
+for a late wait inside a run; only scheduled starts are measured. These gaps remain.
+
+After #222 is merged and this change is merged, the administrator runs a full
+`falcone-staging` sync. Verify that it completes healthy with the recipient absent.
+After entering or rotating the recipient/password, wait for the corresponding
+ExternalSecret to become Ready and refresh (one-hour interval), or annotate it
+with `force-sync` using a fresh timestamp. Then restart the Alertmanager Deployment:
+
+```sh
+kubectl -n in-falcone-staging annotate externalsecret falcone-alertmanager-config force-sync="$(date +%s)" --overwrite
+kubectl -n in-falcone-staging annotate externalsecret falcone-alertmanager-password force-sync="$(date +%s)" --overwrite
+# Wait for refreshTime to advance and Ready=True on both; never print Secret contents.
+kubectl -n in-falcone-staging rollout restart deployment/falcone-alertmanager
+kubectl -n in-falcone-staging rollout status deployment/falcone-alertmanager
+```
+
+To test delivery, the administrator sets `global.observabilityAlertEmail.testAlert`
+to true in staging values and syncs. `FalconeEmailTest` always fires and is harmless.
+Confirm the firing email arrives; set it false and sync, then confirm the resolved
+email arrives some minutes after the sync (Prometheus alert expiry plus the
+five-minute `group_interval`), only if Alertmanager was not restarted in between.
+Toggling `testAlert` updates Prometheus rules without changing the Alertmanager
+pod template, preserving its notification history. Inspect the Alertmanager and
+Prometheus logs without printing Secrets: neither may contain the recipient or password. The monitoring-check Job's
+**CHECK ALERTS** section should show the same active alerts. Repository tests do
+not connect to SMTP or send any email.
+
+For local regression validation, obtain the GitHub release archives for Prometheus
+3.2.1 and Alertmanager 0.28.1 under `/tmp`, extract them, and run:
+
+```sh
+AMTOOL=/tmp/alertmanager-0.28.1.linux-amd64/amtool \
+PROMTOOL=/tmp/prometheus-3.2.1.linux-amd64/promtool \
+node --test --test-concurrency=2 tests/observability-email-chart.test.mjs
+```
+
+These tests evaluate the ESO Go template both without a recipient and with an
+invented example.com address, validate both configs using amtool, render firing
+and resolved messages with an extra tenant label, and run the separate email-rule
+fixture using promtool. Existing rule fixtures continue using email-disabled renders.
+
+To switch off or roll back, set `global.observabilityAlertEmail.enabled: false` in
+`values/staging.yaml` (or revert the change), then run a full sync with pruning.
+All new resources, notification routing, email-only rules and text disappear.
+The recipient record stays unused; the administrator can remove it. Keep
+`alpha/workflow/email`, which the native worker still uses.

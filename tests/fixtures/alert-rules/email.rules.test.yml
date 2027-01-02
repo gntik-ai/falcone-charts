@@ -1,0 +1,71 @@
+# Rendered only with email enabled and staging pools configured.
+rule_files:
+- email.rules.yml
+evaluation_interval: 1m
+tests:
+- name: healthy targets
+  interval: 1m
+  input_series:
+  - series: up{job="falcone-functions-pool",pool="beta"}
+    values: 1x20
+  alert_rule_test:
+  - eval_time: 12m
+    alertname: FalconeFunctionsWorkersUnavailable
+    exp_alerts: []
+  - eval_time: 12m
+    alertname: FalconeEmailTest
+    exp_alerts:
+    - exp_labels:
+        severity: info
+      exp_annotations:
+        summary: Harmless email delivery test
+        first_check: Switch global.observabilityAlertEmail.testAlert off and sync
+          to test resolution.
+- name: failed targets
+  interval: 1m
+  input_series:
+  - series: up{job="falcone-functions-pool",pool="beta"}
+    values: '0x20'
+  alert_rule_test:
+  - eval_time: 12m
+    alertname: FalconeFunctionsWorkersUnavailable
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        summary: No Functions worker metrics target is answering, or all targets vanished
+        first_check: Check Functions pool pods, endpoints and scrape discovery.
+  - eval_time: 12m
+    alertname: FalconeEmailTest
+    exp_alerts:
+    - exp_labels:
+        severity: info
+      exp_annotations:
+        summary: Harmless email delivery test
+        first_check: Switch global.observabilityAlertEmail.testAlert off and sync
+          to test resolution.
+- name: vanished Functions target is not masked by another healthy pool
+  interval: 1m
+  input_series:
+  - series: up{job="falcone-functions-pool",pool="beta"}
+    values: 1 1 stale _x18
+  - series: up{job="falcone-functions-pool",pool="gamma"}
+    values: 1x20
+  alert_rule_test:
+  - eval_time: 12m
+    alertname: FalconeFunctionsWorkersUnavailable
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        summary: No Functions worker metrics target is answering, or all targets vanished
+        first_check: Check Functions pool pods, endpoints and scrape discovery.
+  - eval_time: 12m
+    alertname: FalconeEmailTest
+    exp_alerts:
+    - exp_labels:
+        severity: info
+      exp_annotations:
+        summary: Harmless email delivery test
+        first_check: Switch global.observabilityAlertEmail.testAlert off and sync
+          to test resolution.
