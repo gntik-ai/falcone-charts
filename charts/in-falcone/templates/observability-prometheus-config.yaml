@@ -9,7 +9,7 @@
 {{- $ns := .Release.Namespace -}}
 {{- $serviceAccount := get (.Values.observability | default dict) "serviceAccount" | default dict -}}
 {{- $podDiscovery := get $serviceAccount "automountToken" | default false -}}
-{{- $apisix := printf "%s.%s.svc.cluster.local:%v" (include "in-falcone.componentServiceNameByAlias" (dict "root" . "component" "apisix")) $ns (.Values.apisix.service.port | default 9080) -}}
+{{- $apisix := printf "%s.%s.svc.cluster.local:%v" (printf "%s-apisix-metrics" .Release.Name | trunc 63 | trimSuffix "-") $ns 9091 -}}
 {{- $audit := .Values.flowAudit | default dict -}}
 {{- $alerts := get $audit "alerts" | default dict -}}
 {{- $alertsEnabled := true -}}

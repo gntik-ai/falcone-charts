@@ -1,3 +1,4 @@
+import { withPublicMetricsRoute } from '../fixtures/apisix-private-metrics-snapshot.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -360,7 +361,7 @@ test('staging standalone routes preserve the recorded pre-980 routes except revi
   const canonical = readFileSync(resolve(umbrellaChart, 'files/apisix/standalone/apisix.yaml'), 'utf8')
   const tableDelete = canonical.match(/^  # Delete a table with a signed-in user's token -> executor \(falcone #2400\)\. Same plugins as 2005-tables\.\n  - id: "2005-table-delete"\n[\s\S]*?(?=^  - id: "2006"\n)/gm)
   assert.equal(tableDelete?.length, 1, 'only one reviewed table-delete route with its leading comment may be added')
-  const withoutTableDelete = canonical.replace(tableDelete[0], '')
+  const withoutTableDelete = withPublicMetricsRoute(canonical).replace(tableDelete[0], '')
   const postgresData = withoutTableDelete.match(/^  - id: "2005-data"\n[\s\S]*?(?=^  - id: "2006"\n)/gm)
   assert.equal(postgresData?.length, 1, 'only one reviewed Postgres data route may be added')
   const flowHooks = canonical.match(/^  # Public signed webhooks: the executor verifies the signature; no gateway trust\.\n  - id: "2019-flow-hooks"\n[\s\S]*?(?=^  # ---- Flows engine)/gm)
@@ -380,7 +381,7 @@ test('staging standalone routes preserve the recorded pre-980 routes except revi
   assert.equal(baseline.split(oldIdentity).length, 2, 'recorded identity delta must be bounded to route 1002')
   assert.equal(sha256(withoutAddedRoutes.replace(tenantAudience, '').replace(credentialRemoval, '').replace(currentComment, oldComment)
     .replace(rootIdentity, oldIdentity)), recordedHash,
-    'canonical snapshot permits only reviewed Mongo deltas, Postgres data route, flow-hook route and root-path Keycloak repair')
+    'canonical snapshot permits only reviewed Mongo deltas, Postgres data route, flow-hook route, private metrics refusal and root-path Keycloak repair')
   const current = canonical
     .replaceAll('.falcone.svc.cluster.local', '.in-falcone-staging.svc.cluster.local')
     .replaceAll('issuer_base_url: "http://falcone-keycloak:8080"', 'issuer_base_url: "https://iam.baas.musematic.ai"')
@@ -396,7 +397,7 @@ test('staging standalone routes preserve the recorded pre-980 routes except revi
     .replace('  # ---- Flows engine', flowHooks[0].replaceAll('.falcone.svc.cluster.local', '.in-falcone-staging.svc.cluster.local') + '  # ---- Flows engine')
   assert.notEqual(route2006(baseline), route2006(current), 'route 2006 must change')
   assert.deepEqual(
-    withoutRealtimeStreams(yamlDocuments(config.data['apisix.yaml'])[0].routes),
+    withoutRealtimeStreams(yamlDocuments(withPublicMetricsRoute(config.data['apisix.yaml']))[0].routes),
     withoutRealtimeStreams(yamlDocuments(expected)[0].routes),
   )
   assert.doesNotMatch(config.data['apisix.yaml'], /llmwiki-s2-mongo-jwt/)

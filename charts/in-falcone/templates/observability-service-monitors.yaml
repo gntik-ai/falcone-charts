@@ -62,17 +62,18 @@ metadata:
 spec:
   selector:
     matchLabels:
-      {{- include "in-falcone.componentSelectorLabels" (dict "root" . "component" "apisix") | nindent 6 }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      in-falcone.io/metrics: gateway
   sampleLimit: {{ $sampleLimit }}
   labelValueLengthLimit: {{ $labelValueLengthLimit }}
   endpoints:
-    - port: {{ .Values.apisix.service.portName | default "http" }}
+    - port: metrics
       path: {{ .Values.gatewayPolicy.observability.gatewayMetrics.metricsPath | default "/apisix/prometheus/metrics" | quote }}
       interval: 30s
       relabelings:
-        # The gateway's admin Service carries the same labels.
+        # Select only the dedicated internal metrics Service.
         - sourceLabels: [__meta_kubernetes_service_name]
-          regex: {{ include "in-falcone.componentServiceNameByAlias" (dict "root" . "component" "apisix") | regexQuoteMeta | quote }}
+          regex: {{ printf "%s-apisix-metrics" .Release.Name | trunc 63 | trimSuffix "-" | regexQuoteMeta | quote }}
           action: keep
         - targetLabel: job
           replacement: falcone-apisix
