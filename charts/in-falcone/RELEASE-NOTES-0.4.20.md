@@ -1,13 +1,38 @@
 # in-falcone 0.4.20 (next unpublished release)
 
+## RC 2: approval forms and continued runs (#238, items 12, 14 and 29)
+
+Falcone-staging pins engine `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:ad2b45eebf696f6ade8f0767540282a4f0522ec28c20c7f75c25ddedc562dfa1`
+(tag `git-0d48a35a57b2`, commit `0d48a35`, `staging-images` run 53293161851).
+The administrator checked the digest in the registry. Falcone-workflow #493 lets
+an approval ask for values and send reminders; #495 lets a failed run continue
+from the step that failed; #496 avoids reading the whole table of steps for a step
+(the quicker query tracked in #494). Delivery is falcone-staging only, risk R2.
+
+This engine brings no new migration; the database stays at 011. The wave-3 Job
+`in-falcone-alpha-workflow-migrate-0d48a35a57b2` uses the new image and has no new migration to apply.
+`engineImage`, `workerHelperImage` and `workerImage` keep their pins, so the old
+worker and Functions containers do not restart. Production has no workflow resources.
+
+After merge the administrator syncs falcone-staging in full, checks the standing
+flow tests, both engine targets up, no engine alert firing, and completion of
+`in-falcone-alpha-workflow-migrate-0d48a35a57b2`.
+
+Rollback: first let runs using a form, a reminder or a continuation end, because
+the older engine does not know them. Flows without them are not affected.
+Then revert this change and sync in full, restoring engine
+`ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:a4f7f1ef4d946822e4acd5549a6251dc73de3e070e0d6332b5cbfcfe6c12b4b9`
+and Job `in-falcone-alpha-workflow-migrate-b6f6b1d5c810`. Migration 011 stays in
+the database, which stays at 011; that engine knows it.
+
 ## RC 2: staging engine metrics (#236, item 29)
 
-Falcone-staging pins engine `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:a4f7f1ef4d946822e4acd5549a6251dc73de3e070e0d6332b5cbfcfe6c12b4b9`
+The earlier #236 rollout pinned engine `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:a4f7f1ef4d946822e4acd5549a6251dc73de3e070e0d6332b5cbfcfe6c12b4b9`
 (tag `git-b6f6b1d5c810`, commit `b6f6b1d`, `staging-images` run 53241692477).
 The administrator checked the digest in the registry. Falcone-workflow #490 / #491
 add waiting steps, late timers, retries and expired leases as metrics on port 9464.
-The wave-3 Job `in-falcone-alpha-workflow-migrate-b6f6b1d5c810` applies one new
-migration, 011: two indexes, two read policies and `workflow_metrics_totals()`.
+That rollout’s wave-3 Job `in-falcone-alpha-workflow-migrate-b6f6b1d5c810` introduced
+migration 011: two indexes, two read policies and `workflow_metrics_totals()`.
 The Job grants that function to the runtime role itself.
 Only the engine and migration images change; `engineImage`, `workerHelperImage`
 and `workerImage` retain their pins, preserving the old worker and Functions pods.
