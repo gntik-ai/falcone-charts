@@ -153,6 +153,10 @@
     {{- $_ := set $podAnnotations "in-falcone.io/alert-rules-checksum" (sha256sum (printf "%s-email-v1-%v" (index $podAnnotations "in-falcone.io/alert-rules-checksum") (include "component-wrapper.observabilityAlertEmail" . | fromYaml).testAlert)) -}}
   {{- end -}}
 {{- end -}}
+{{- if and (eq .Chart.Name "observability") (dig "enabled" false (.Values.workflowMetrics | default dict)) -}}
+  {{- /* Rule-file edits also require a reload when prometheus.yml is unchanged. */ -}}
+  {{- $_ := set $podAnnotations "in-falcone.io/alert-rules-checksum" (sha256sum (printf "%s-workflows-v2-%s" (index $podAnnotations "in-falcone.io/alert-rules-checksum") (toJson .Values.workflowMetrics))) -}}
+{{- end -}}
 {{- if $functionsPools -}}
   {{- $_ := set $podAnnotations "in-falcone.io/functions-pools-checksum" (sha256sum (toJson $functionsPools)) -}}
 {{- end -}}

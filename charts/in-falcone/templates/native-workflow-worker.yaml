@@ -110,6 +110,9 @@ spec:
           command: [node, dist/native-worker.js]
           securityContext: {{ include "in-falcone.alphaWorkflow.security" . | nindent 12 }}
           env:
+            {{- if (dig "enabled" false (.Values.observability.workflowMetrics | default dict)) }}
+            - {name: NATIVE_WORKER_METRICS_PORT, value: "9465"}
+            {{- end }}
             - {name: NATIVE_WORKER_ENGINE_URL, value: {{ $engineUrl | quote }}}
             - {name: NATIVE_WORKER_ISSUER, value: {{ $identity.issuer | quote }}}
             - {name: NATIVE_WORKER_AUDIENCE, value: {{ $identity.audience | quote }}}
@@ -152,6 +155,9 @@ spec:
             {{- end }}
           ports:
             - {name: health, containerPort: 8080}
+            {{- if (dig "enabled" false (.Values.observability.workflowMetrics | default dict)) }}
+            - {name: metrics, containerPort: 9465}
+            {{- end }}
           startupProbe:
             exec: {command: [node, /scripts/probe.mjs, startup]}
             periodSeconds: 5
@@ -220,7 +226,12 @@ spec:
   podSelector:
     matchLabels: {app.kubernetes.io/name: native-workflow-worker, app.kubernetes.io/instance: {{ .Release.Name }}}
   policyTypes: [Ingress, Egress]
+  {{- if (dig "enabled" false (.Values.observability.workflowMetrics | default dict)) }}
+  ingress:
+    {{- include "in-falcone.workflowMetricsIngress" (dict "root" . "port" 9465) | nindent 4 }}
+  {{- else }}
   ingress: []
+  {{- end }}
   egress:
     - to:
         - namespaceSelector:

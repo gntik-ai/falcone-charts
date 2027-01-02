@@ -91,7 +91,13 @@ test('staging switch-off removes only optional email resources and new annotatio
   assert.equal(config(objects).alerting, undefined)
   assert.equal(prometheus(objects).data['email.rules.yml'], undefined)
   assert.ok(objects.some(o => o.kind === 'ExternalSecret' && o.metadata.name === 'native-workflow-worker-email'))
-  assert.doesNotMatch(text, /first_check:|secret\/data\/alpha\/observability\/alert-email/)
+  assert.doesNotMatch(text, /secret\/data\/alpha\/observability\/alert-email/)
+  for (const group of yamlDocuments(prometheus(objects).data['baseline.rules.yml'])[0].groups) {
+    for (const rule of group.rules) {
+      if (group.name === 'falcone-workflows') assert.ok(rule.annotations.first_check)
+      else assert.equal(rule.annotations.first_check, undefined)
+    }
+  }
 })
 
 test('password provisioning works with the native worker disabled', () => {

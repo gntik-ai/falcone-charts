@@ -36,7 +36,7 @@ spec:
               command: ["/bin/sh", "-c"]
               args:
                 - |
-                  {{- .Files.Get "files/monitoring/check.sh" | nindent 18 }}
+                  {{- tpl (.Files.Get "files/monitoring/check.sh") . | nindent 18 }}
                 - monitoring-check
                 - {{ printf "http://%s:%v" (include "component-wrapper.fullname" $context) .Values.observability.service.port | quote }}
               securityContext:

@@ -1,0 +1,354 @@
+rule_files:
+- workflow.rules.yml
+evaluation_interval: 30s
+tests:
+- name: queue firing and max over two engine copies
+  interval: 1m
+  input_series:
+  - series: falcone_workflow_ready_task_queue_age_seconds{instance="a",task_type="connector"}
+    values: 121x30
+  - series: falcone_workflow_ready_task_queue_age_seconds{instance="b",task_type="connector"}
+    values: '0x30'
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeWorkflowStepsWaiting
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Steps have waited too long for a worker
+        first_check: Check engine queue age, worker capacity and claims.
+- name: queue quiet at threshold
+  interval: 1m
+  input_series:
+  - series: falcone_workflow_ready_task_queue_age_seconds
+    values: 120x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeWorkflowStepsWaiting
+    exp_alerts: []
+- name: timer firing
+  interval: 1m
+  input_series:
+  - series: falcone_workflow_timer_lag_seconds
+    values: 61x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeWorkflowTimersLate
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Workflow timers are late
+        first_check: Check engine scheduler and database health.
+- name: timer quiet at threshold across copies
+  interval: 1m
+  input_series:
+  - series: falcone_workflow_timer_lag_seconds{instance="a"}
+    values: 60x30
+  - series: falcone_workflow_timer_lag_seconds{instance="b"}
+    values: 60x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeWorkflowTimersLate
+    exp_alerts: []
+- name: worker not claiming
+  interval: 1m
+  input_series:
+  - series: up{job="falcone-flow-worker"}
+    values: 1x30
+  - series: falcone_flow_worker_in_use{job="falcone-flow-worker",instance="a"}
+    values: 1x30
+  - series: falcone_flow_worker_capacity{job="falcone-flow-worker",instance="a"}
+    values: 2x30
+  - series: falcone_flow_worker_last_claim_age_seconds{job="falcone-flow-worker",instance="a"}
+    values: 301x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations: &id001
+        summary: No available flow worker has asked for work
+        first_check: Check worker pods and capacity; workspace limits also age claims.
+          Inspect claims_total error and refused results.
+- name: worker recently claimed
+  interval: 1m
+  input_series:
+  - series: up{job="falcone-flow-worker"}
+    values: 1x30
+  - series: falcone_flow_worker_in_use{job="falcone-flow-worker",instance="a"}
+    values: 1x30
+  - series: falcone_flow_worker_capacity{job="falcone-flow-worker",instance="a"}
+    values: 2x30
+  - series: falcone_flow_worker_last_claim_age_seconds{job="falcone-flow-worker",instance="a"}
+    values: 300x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts: []
+- name: worker fully busy quiet
+  interval: 1m
+  input_series:
+  - series: up{job="falcone-flow-worker"}
+    values: 1x30
+  - series: falcone_flow_worker_in_use{job="falcone-flow-worker",instance="a"}
+    values: 2x30
+  - series: falcone_flow_worker_capacity{job="falcone-flow-worker",instance="a"}
+    values: 2x30
+  - series: falcone_flow_worker_last_claim_age_seconds{job="falcone-flow-worker",instance="a"}
+    values: 900x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts: []
+- name: no worker pod left
+  interval: 1m
+  input_series: []
+  alert_rule_test:
+  - eval_time: 0m
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts: []
+  - eval_time: 4m30s
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts: []
+  - eval_time: 5m
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations: *id001
+  - eval_time: 20m
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations: *id001
+- name: worker targets down
+  interval: 1m
+  input_series:
+  - series: up{job="falcone-flow-worker"}
+    values: '0x30'
+  alert_rule_test:
+  - eval_time: 30s
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts: []
+  - eval_time: 4m30s
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts: []
+  - eval_time: 5m
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations: *id001
+  - eval_time: 20m
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations: *id001
+- name: one of two engine copies without database
+  interval: 1m
+  input_series:
+  - series: falcone_workflow_database_unavailable{process_role="engine",instance="a"}
+    values: 1x30
+  - series: falcone_workflow_database_unavailable{process_role="engine",instance="b"}
+    values: '0x30'
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeWorkflowDatabaseUnavailable
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        process_role: engine
+        instance: a
+      exp_annotations:
+        summary: An engine pod cannot reach its database
+        first_check: Check the affected engine pod database connection and PostgreSQL
+          health.
+- name: database quiet
+  interval: 1m
+  input_series:
+  - series: falcone_workflow_database_unavailable{process_role="engine"}
+    values: '0x30'
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeWorkflowDatabaseUnavailable
+    exp_alerts: []
+- name: older engine serves no metrics database quiet
+  interval: 1m
+  input_series: []
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeWorkflowDatabaseUnavailable
+    exp_alerts: []
+- name: lease expiries firing
+  interval: 1m
+  input_series:
+  - series: falcone_workflow_lease_expiries_total{task_type="connector"}
+    values: 0+1x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeWorkflowLeaseExpiries
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations: &id002
+        summary: Workflow leases are expiring repeatedly
+        first_check: Check worker restarts, step execution and lease renewal.
+- name: lease expiries quiet
+  interval: 1m
+  input_series:
+  - series: falcone_workflow_lease_expiries_total{task_type="connector"}
+    values: 100x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeWorkflowLeaseExpiries
+    exp_alerts: []
+- name: lease counter reset still fires
+  interval: 1m
+  input_series:
+  - series: falcone_workflow_lease_expiries_total{instance="a",task_type="connector"}
+    values: 0+1x10 0+1x20
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeWorkflowLeaseExpiries
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations: *id002
+- name: engine metrics stale per pod
+  interval: 1m
+  input_series:
+  - series: falcone_workflow_metrics_age_seconds{instance="a"}
+    values: 301x30
+  - series: falcone_workflow_metrics_age_seconds{instance="b"}
+    values: '0x30'
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeWorkflowMetricsStale
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        instance: a
+      exp_annotations: &id003
+        summary: An engine pod reports old metrics
+        first_check: Check the affected engine pod snapshot reader and database; missing
+          endpoints belong to the scrape alert.
+- name: engine metrics quiet
+  interval: 1m
+  input_series:
+  - series: falcone_workflow_metrics_age_seconds
+    values: 300x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeWorkflowMetricsStale
+    exp_alerts: []
+- name: older engine serves no metrics stale quiet
+  interval: 1m
+  input_series: []
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: FalconeWorkflowMetricsStale
+    exp_alerts: []
+- name: engine before first snapshot infinite age
+  interval: 1m
+  input_series:
+  - series: falcone_workflow_metrics_age_seconds
+    values: +Inf +Inf +Inf +Inf +Inf +Inf +Inf +Inf +Inf +Inf +Inf
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: FalconeWorkflowMetricsStale
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations: *id003
+- name: FalconeFlowWorkerNotClaiming fires just after five minutes without a second
+    hold
+  interval: 1m
+  input_series:
+  - series: up{job="falcone-flow-worker"}
+    values: 1x10
+  - series: falcone_flow_worker_in_use
+    values: '0x10'
+  - series: falcone_flow_worker_capacity
+    values: 1x10
+  - series: falcone_flow_worker_last_claim_age_seconds
+    values: 0+60x10
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts: []
+  - eval_time: 6m
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations: *id001
+- name: FalconeWorkflowMetricsStale fires just after five minutes without a second
+    hold
+  interval: 1m
+  input_series:
+  - series: falcone_workflow_metrics_age_seconds
+    values: 0+60x10
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: FalconeWorkflowMetricsStale
+    exp_alerts: []
+  - eval_time: 6m
+    alertname: FalconeWorkflowMetricsStale
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations: *id003
+- name: falcone-workflow-engine uses baseline scrape hold
+  interval: 1m
+  input_series:
+  - series: up{job="falcone-workflow-engine"}
+    values: '0x40'
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: FalconeScrapeTargetDown
+    exp_alerts: []
+  - eval_time: 5m
+    alertname: FalconeScrapeTargetDown
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        job: falcone-workflow-engine
+      exp_annotations:
+        summary: A Falcone scrape target is down
+        first_check: Check Prometheus targets, then the affected component pods and metrics endpoints.
+- name: falcone-flow-worker scrape delay
+  interval: 1m
+  input_series:
+  - series: up{job="falcone-flow-worker"}
+    values: '0x40'
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: FalconeScrapeTargetDown
+    exp_alerts: []
+  - eval_time: 5m
+    alertname: FalconeScrapeTargetDown
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        job: falcone-flow-worker
+      exp_annotations:
+        summary: A Falcone scrape target is down
+        first_check: Check Prometheus targets, then the affected component pods and
+          metrics endpoints.
+- name: one missed scrape recovers before missing-worker hold
+  interval: 30s
+  input_series:
+  - series: up{job="falcone-flow-worker"}
+    values: 1 0 1x12
+  alert_rule_test:
+  - eval_time: 1m
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts: []
+  - eval_time: 6m
+    alertname: FalconeFlowWorkerNotClaiming
+    exp_alerts: []

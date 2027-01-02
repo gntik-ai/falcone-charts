@@ -11,4 +11,5 @@ spec:
   groups:
 {{ include "in-falcone.baselineRules" . | indent 4 }}
 {{ include "in-falcone.runtimeRules" . | indent 4 }}
+{{ include "in-falcone.workflowMetricsRules" . | indent 4 }}
 {{- end }}

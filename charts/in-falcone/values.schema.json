@@ -1595,6 +1595,66 @@
         {
           "type": "object",
           "properties": {
+            "workflowMetrics": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "queueAgeSeconds": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "queueFor": {
+                  "type": "string",
+                  "pattern": "^[0-9]+[smhd]$"
+                },
+                "timerLagSeconds": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "timerFor": {
+                  "type": "string",
+                  "pattern": "^[0-9]+[smhd]$"
+                },
+                "claimAgeSeconds": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "workerFor": {
+                  "type": "string",
+                  "pattern": "^[0-9]+[smhd]$"
+                },
+                "databaseFor": {
+                  "type": "string",
+                  "pattern": "^[0-9]+[smhd]$"
+                },
+                "leaseExpiries": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "leaseWindow": {
+                  "type": "string",
+                  "pattern": "^[0-9]+[smhd]$"
+                },
+                "metricsAgeSeconds": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "metricsFor": {
+                  "type": "string",
+                  "pattern": "^[0-9]+[smhd]$"
+                },
+                "workerMissingFor": {
+                  "type": "string",
+                  "pattern": "^[0-9]+[smhd]$"
+                }
+              }
+            },
             "scrapeLimits": {
               "type": ["object", "null"],
               "additionalProperties": false,

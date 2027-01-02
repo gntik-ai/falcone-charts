@@ -3590,6 +3590,21 @@ grafana:
     limits: { cpu: 500m, memory: 512Mi }
 
 observability:
+  # RC 2 metrics listeners require the engine and native worker metrics images.
+  workflowMetrics:
+    enabled: false
+    queueAgeSeconds: 120
+    queueFor: 10m
+    timerLagSeconds: 60
+    timerFor: 10m
+    claimAgeSeconds: 300
+    workerFor: 0m
+    workerMissingFor: 5m
+    databaseFor: 3m
+    leaseExpiries: 10
+    leaseWindow: 15m
+    metricsAgeSeconds: 300
+    metricsFor: 0m
   # Periodic internal Prometheus snapshot in pod logs (staging only).
   check:
     enabled: false

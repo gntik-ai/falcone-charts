@@ -79,4 +79,29 @@ spec:
           replacement: falcone-apisix
         - targetLabel: component
           replacement: gateway
+{{- if dig "enabled" false ($observability.workflowMetrics | default dict) }}
+{{- range $w := (include "in-falcone.workflowMetricsWorkloads" . | fromJsonArray) }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "in-falcone.workflowMetricsServiceName" (dict "root" $ "job" $w.job) }}
+  labels:
+    {{- include "in-falcone.labels" $ | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      in-falcone.io/metrics: {{ $w.job }}
+  sampleLimit: {{ $sampleLimit }}
+  labelValueLengthLimit: {{ $labelValueLengthLimit }}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      relabelings:
+        - targetLabel: job
+          replacement: {{ $w.job }}
+{{- end }}
+{{- end }}
 {{- end }}

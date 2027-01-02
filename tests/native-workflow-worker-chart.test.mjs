@@ -53,10 +53,12 @@ test('Argo CD staging enables the worker; standalone staging and chart defaults 
     key(roleJobOf(enabled.objects)),
     `NetworkPolicy/${native}`,
     `PodDisruptionBudget/${native}`,
+    `Service/falcone-bbx-flow-worker-metrics`,
     `ServiceAccount/${native}`,
   ].sort());
   const changed = enabled.objects.filter(o => before.has(key(o)) && JSON.stringify(o) !== JSON.stringify(before.get(key(o)))).map(key).sort();
   assert.deepEqual(changed, [
+    'ConfigMap/falcone-bbx-prometheus-config',
     'ConfigMap/openbao-policy-function-invocation',
     'Deployment/falcone-bbx-alpha-workflow-engine',
     'Deployment/falcone-bbx-control-plane',
@@ -178,7 +180,8 @@ test('network policies select the worker, engine, API, database, broker and stor
   const workerLabels = deployment.spec.template.metadata.labels;
   const policy = find(enabled.objects, 'NetworkPolicy', native).spec;
   assert.ok(selects(policy.podSelector, workerLabels));
-  assert.deepEqual(policy.ingress, []);
+  const metricsPeers = find(enabled.objects, 'NetworkPolicy', 'falcone-bbx-apisix-metrics').spec.ingress[0].from;
+  assert.deepEqual(policy.ingress, [{from: metricsPeers, ports: [{protocol: 'TCP', port: 9465}]}]);
   const peers = policy.egress.flatMap(rule => rule.to.filter(to => to.podSelector && !to.namespaceSelector)
     .map(to => ({ selector: to.podSelector, port: rule.ports[0].port })));
   for (const [name, port] of [['falcone-bbx-alpha-workflow-engine', 8443], ['falcone-bbx-control-plane', 8080],

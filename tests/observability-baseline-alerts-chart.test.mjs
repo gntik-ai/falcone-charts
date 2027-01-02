@@ -154,3 +154,6 @@ test('disabled baseline still rejects an invalid histogram threshold', () => {
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /observability.alerts.latencyThresholdSeconds must be one of/)
 })
+
+// RC 2 metrics rules share the baseline evaluators; keep their checks in this CI entry point.
+import './workflow-metrics-chart.test.mjs'

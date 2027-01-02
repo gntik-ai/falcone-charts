@@ -122,6 +122,37 @@ data:
         {{- end }}
         {{- end }}
       {{- end }}
+      {{- if dig "enabled" false (.Values.observability.workflowMetrics | default dict) }}
+      {{- range $w := (include "in-falcone.workflowMetricsWorkloads" . | fromJsonArray) }}
+      - job_name: {{ $w.job }}
+        metrics_path: /metrics
+        scrape_interval: 30s
+        sample_limit: {{ $sampleLimit }}
+        label_value_length_limit: {{ $labelValueLengthLimit }}
+        {{- if $podDiscovery }}
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [{{ $ns }}]
+        relabel_configs:
+          {{- range $key, $value := $w.selector }}
+          - source_labels: [__meta_kubernetes_pod_label_{{ regexReplaceAll "[^a-zA-Z0-9_]" $key "_" }}]
+            action: keep
+            regex: {{ regexQuoteMeta $value | quote }}
+          {{- end }}
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            action: keep
+            regex: metrics
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+        {{- else }}
+        dns_sd_configs:
+          - names: ['{{ include "in-falcone.workflowMetricsServiceName" (dict "root" $ "job" $w.job) }}.{{ $ns }}.svc.cluster.local']
+            type: A
+            port: {{ $w.port }}
+        {{- end }}
+      {{- end }}
+      {{- end }}
       - job_name: falcone-apisix
         metrics_path: {{ .Values.gatewayPolicy.observability.gatewayMetrics.metricsPath | default "/apisix/prometheus/metrics" | quote }}
         static_configs:
@@ -180,6 +211,7 @@ data:
     groups:
 {{ include "in-falcone.baselineRules" . | indent 6 }}
 {{ include "in-falcone.runtimeRules" . | indent 6 }}
+{{ include "in-falcone.workflowMetricsRules" . | indent 6 }}
   {{- end }}
 
   {{- if (include "in-falcone.observabilityAlertEmail" . | fromYaml).enabled }}

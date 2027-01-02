@@ -62,12 +62,12 @@ test('policies allow only the check selector and DNS/Prometheus destinations', (
 
 test('query list tracks runtime metrics and dashboard duration expressions', () => {
   const names = ['up', 'ALERTS', 'falcone_flow_runs_ended_total', 'falcone_flow_runs_active', 'falcone_flow_oldest_active_run_age_seconds', 'falcone_flow_starts_rejected_total', 'falcone_flow_scheduled_start_delay_seconds', 'falcone_flow_engine_last_request_success', 'falcone_function_calls_ended_total', 'falcone_function_pool_full_total', 'falcone_function_pool_last_request_success', 'falcone_function_builds_ended_total', 'code_cache_size_bytes', 'code_cache_removals_total']
-  assert.deepEqual(queries.slice(0, -2), names.map(n => [n, n]))
+  assert.deepEqual(queries.slice(0, names.length), names.map(n => [n, n]))
   const dashboard = JSON.parse(readFileSync(`${umbrellaChart}/files/grafana/falcone-runtime.json`, 'utf8'))
   const expressions = dashboard.panels.flatMap(p => p.targets.map(t => t.expr))
   for (const metric of names.slice(2)) assert.ok(expressions.some(e => new RegExp(`\\b${metric}\\b`).test(e)), `runtime metric disappeared: ${metric}`)
   const replaceVariables = e => e.replace(/\$\{[^}]+\}|\$[A-Za-z_]\w*/g, '15m')
-  assert.deepEqual(queries.slice(-2).map(q => q[1]), expressions.filter(e => e.startsWith('histogram_quantile(')).map(replaceVariables))
+  assert.deepEqual(queries.slice(names.length, names.length + 2).map(q => q[1]), expressions.filter(e => e.startsWith('histogram_quantile(')).map(replaceVariables))
 })
 
 for (const mode of ['answer', 'empty', 'failure', 'hang']) test(`script exits successfully for ${mode}`, () => {

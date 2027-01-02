@@ -220,5 +220,7 @@ gatewayPolicy:
 
 # Internal monitoring snapshot for administrators reading logs through Argo CD.
 observability:
+  workflowMetrics:
+    enabled: true
   check:
     enabled: true
