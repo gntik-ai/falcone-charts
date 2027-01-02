@@ -1,54 +1,54 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { tmpdir } from 'node:os';
 import test from 'node:test';
-import { render, umbrellaChart } from './blackbox/fixtures/blackbox.mjs';
+import { render, umbrellaChart, allContainers } from './blackbox/fixtures/blackbox.mjs';
 
-const current = '767b19f0a68640b171e2f3adaea4c68187e57d14fc469e3ceebfb070376390f3';
-const previous = 'd6a014f265bd4ccbf07594b38be3433aa65a8e653b09e2aa2a7766a9b481463a';
-const job = 'in-falcone-alpha-workflow-migrate-ff8da1c08e30';
-const previousJob = 'in-falcone-alpha-workflow-migrate-c12f4ac88e43';
+const current = 'acf225f08b67ea161df43e75d1f7610f19364a5fc5b88c3cc5e63f0b074d367c';
+const previous = '767b19f0a68640b171e2f3adaea4c68187e57d14fc469e3ceebfb070376390f3';
+const job = 'in-falcone-alpha-workflow-migrate-fbc5be1bf757';
+const previousJob = 'in-falcone-alpha-workflow-migrate-ff8da1c08e30';
+const engineImage = `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:${current}`;
 
-test('engine recovery changes only the staging engine image and migration image/name', () => {
-  const directory = mkdtempSync(resolve(tmpdir(), 'engine-recovery-'));
-  try {
-    const beforeChart = resolve(directory, 'in-falcone');
-    cpSync(umbrellaChart, beforeChart, { recursive: true });
-    for (const file of ['templates/_alpha-workflow.tpl', 'templates/alpha-workflow.yaml']) {
-      const path = resolve(beforeChart, file);
-      writeFileSync(path, readFileSync(path, 'utf8').replaceAll(current, previous).replaceAll(job, previousJob));
-    }
-    for (const values of [[], ['prod'], ['staging', 'staging-cluster', 'staging-argocd']]) {
-      const args = values.flatMap(value => ['-f', resolve(umbrellaChart, `values/${value}.yaml`)]);
-      const before = render(beforeChart, args);
-      const after = render(umbrellaChart, args);
-      if (!values.includes('staging')) {
-        assert.equal(after.text, before.text);
-        assert.ok(!after.text.includes(current));
-        continue;
-      }
-      const changed = [];
-      assert.equal(after.objects.length, before.objects.length);
-      for (let i = 0; i < after.objects.length; i++) {
-        const object = after.objects[i];
-        if (JSON.stringify(object) === JSON.stringify(before.objects[i])) continue;
-        changed.push(`${object.kind}/${object.metadata.name}`);
-        assert.deepEqual(JSON.parse(JSON.stringify(object).replaceAll(current, previous).replaceAll(job, previousJob)), before.objects[i]);
-      }
-      assert.deepEqual(changed.sort(), ['Deployment/falcone-bbx-alpha-workflow-engine', `Job/${job}`]);
-      assert.equal(after.text.replaceAll(current, previous).replaceAll(job, previousJob), before.text);
-    }
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
+test('RC2 staging pins every engine and migration container and creates exactly one new Job', () => {
+  const args = ['staging', 'staging-cluster', 'staging-argocd'].flatMap(value =>
+    ['-f', resolve(umbrellaChart, `values/${value}.yaml`)]);
+  const { objects } = render(umbrellaChart, args);
+  const jobs = objects.filter(o => o.kind === 'Job' && o.metadata.name.startsWith('in-falcone-alpha-workflow-migrate-'));
+  assert.deepEqual(jobs.map(o => o.metadata.name), [job]);
+  const engine = objects.find(o => o.kind === 'Deployment' && o.metadata.name === 'falcone-bbx-alpha-workflow-engine');
+  assert.ok(engine);
+  const containers = allContainers(objects);
+  const expected = new Map([
+    [engine, ['wait-for-proof-ids', 'native-worker-trust', 'tls-terminator', 'engine']],
+    [jobs[0], ['postgres-roles', 'migrate']],
+  ]);
+  for (const [object, names] of expected) {
+    const selected = containers.filter(c => c.object === object);
+    assert.deepEqual(selected.map(c => c.container.name).sort(), names.sort());
+    for (const { container } of selected) assert.equal(container.image, engineImage);
+  }
+  for (const { object, container } of containers) {
+    if (container.image === engineImage) assert.ok(expected.has(object));
+    assert.ok(!container.image.includes(previous));
   }
 });
 
-test('engine recovery documentation records the pin, migration name and rollback', () => {
-  for (const file of ['alpha-workflow.md', 'rc1-rolling-updates.md']) {
-    const docs = readFileSync(resolve(umbrellaChart, 'docs', file), 'utf8');
-    for (const value of [current, previous, job, previousJob, '52851257392']) {
+test('default and production renders contain no workflow resources', () => {
+  for (const args of [[], ['-f', resolve(umbrellaChart, 'values/prod.yaml')]]) {
+    const { objects } = render(umbrellaChart, args);
+    assert.equal(objects.some(o => /alpha-workflow/.test(o.metadata?.name)), false);
+    assert.equal(allContainers(objects).some(c => c.container.image === engineImage), false);
+  }
+});
+
+test('RC2 documentation records provenance, features and the guarded rollback', () => {
+  for (const file of ['docs/alpha-workflow.md', 'docs/rc1-rolling-updates.md', 'RELEASE-NOTES-0.4.20.md']) {
+    const docs = readFileSync(resolve(umbrellaChart, file), 'utf8');
+    for (const value of [current, previous, job, previousJob, '53224231962', 'onError', 'ask', 'format', 'index', '#483', '#485', '#487']) {
       assert.ok(docs.includes(value), `${file}: ${value}`);
     }
+    assert.match(docs, /no published flow may use `onError`/);
+    assert.match(docs, /no open run of/);
   }
 });

@@ -24,24 +24,23 @@ worker image. See the [Kubernetes lifecycle documentation](https://kubernetes.io
 Functions scripts or original alpha pool objects change. The old
 `falcone-alpha-workflow-worker` Deployment remains byte identical.
 
-## Engine recovery update (#212, RC 1 item 25)
+## RC 2 engine update (#224, items 11 and 13)
 
-Staging now pins engine `767b19f0a68640b171e2f3adaea4c68187e57d14fc469e3ceebfb070376390f3`
-(tag `git-ff8da1c08e30`, commit `ff8da1c08e30356b88668840eb34cc642d23485d`,
-`staging-images` run 52851257392). It requeues claims lost before begin without
-consuming attempts and contains transaction connection failures within the transaction.
+Staging now pins engine `acf225f08b67ea161df43e75d1f7610f19364a5fc5b88c3cc5e63f0b074d367c`
+(tag `git-fbc5be1bf757`, commit `fbc5be1`, `staging-images` run 53224231962).
+It adds error exits (`onError`, #487), expression support for step names such as
+`ask`, `format` and `index` (#485), and restored database support (#483).
 Only the engine Deployment and wave-3 migration Job change; the Job is now
-`in-falcone-alpha-workflow-migrate-ff8da1c08e30`. No migration is added.
-All worker images, settings and production/default renders stay unchanged.
-Delivery is non-production staging only, risk R2, after #210 and before the flows
-and Functions dashboard/alerts item. The administrator approves and performs a
-full sync, then checks both engine copies, a flow with pause/loop/approval across
-the update, and engine/native worker restarts with all runs completed.
+`in-falcone-alpha-workflow-migrate-fbc5be1bf757`. No migration is added beyond 010.
+All worker and Functions image pins and production/default renders stay unchanged.
+Delivery is falcone-staging only, risk R2. The administrator fully syncs staging,
+then checks standing flows, one error-exit flow and one with a step named `ask`.
 
 Rollback: revert and full sync to engine digest
-`d6a014f265bd4ccbf07594b38be3433aa65a8e653b09e2aa2a7766a9b481463a`
-and Job `in-falcone-alpha-workflow-migrate-c12f4ac88e43`. The engine copies roll
-one after another; no database reversal is needed.
+`767b19f0a68640b171e2f3adaea4c68187e57d14fc469e3ceebfb070376390f3`
+and Job `in-falcone-alpha-workflow-migrate-ff8da1c08e30`.
+Before going back, no published flow may use `onError`, and no open run of such
+a flow may be under way. No database reversal is needed.
 
 ## Pinned-source review (original #204 rollout)
 
