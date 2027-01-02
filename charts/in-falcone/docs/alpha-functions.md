@@ -289,8 +289,11 @@ Local tests do not establish deployment success. Rollback: revert the merge.
 
 ## Beta source builds (staging enabled)
 
-Source builds are enabled on falcone-staging for the administrator and named testers only:
-`superadmin`, `falcone-tester` and `falcone-developer`, with `maxConcurrent: 2`.
+Source builds are enabled on falcone-staging with `testers: ["*"]` and
+`maxConcurrent: 2` (RC 2, issue #227, approved on 1 January 2027).
+The single entry `"*"` allows everyone with a writing role in the workspace:
+`workspace_owner`, `workspace_admin` or `workspace_developer`, with this workspace
+in their verified binding. Falcone enforces these role and binding checks.
 The confinement is not security-qualified. Do not enable it for production or
 untrusted users. Defaults remain off and no other environment enables builds.
 No Functions pool is added; this change is independent of charts issue #155.
@@ -309,10 +312,21 @@ Falcone with falcone #2293). No other build setting changes. Tags are refused.
 `global.functionBuilds` defaults to `enabled: false`, `builderImage: ""`,
 `testers: []`, and `maxConcurrent: 2` (allowed range 1–2). Enabling requires
 `global.alphaFunctions.enabled`, alpha bootstrap and the staging environment.
-The control plane enforces the administrator/tester allowlist and concurrency;
+The list accepts either user names or exactly one entry `"*"`; combining `"*"`
+with names or putting it inside a name is refused. An empty list allows nobody.
+The control plane enforces the tester list (or writing roles for `"*"`) and concurrency;
 the chart supplies `FUNCTIONS_SOURCE_BUILD=beta`, comma-separated
 `FUNCTIONS_SOURCE_BUILD_TESTERS`, `FUNCTIONS_BUILD_NAMESPACE`,
 `FUNCTIONS_BUILDER_IMAGE` and `FUNCTIONS_BUILD_MAX_CONCURRENT`.
+
+Deploy the wildcard setting only after falcone #2502 (`5bdc3e3`) runs on
+falcone-staging. An older Falcone reads `"*"` as a user name, so nobody could
+deploy. Before returning to an older version, first restore
+`testers: ["superadmin", "falcone-tester", "falcone-developer"]` and sync.
+That same list and sync roll back this staging change. After merge, the
+administrator syncs falcone-staging; the environment change restarts the control
+plane. After sync, the administrator verifies access with a developer, a viewer
+and a tenant administrator on staging.
 
 The `<release>-function-builds` namespace enforces restricted Pod Security,
 blocks ingress and all egress except TCP 8444 to control-plane pods, with no DNS

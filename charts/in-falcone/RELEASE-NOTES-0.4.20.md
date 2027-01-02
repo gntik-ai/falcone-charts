@@ -1,5 +1,21 @@
 # in-falcone 0.4.20 (next unpublished release)
 
+## RC 2: workspace writing roles can deploy Functions on staging (#227)
+
+Staging sets `global.functionBuilds.testers` to `["*"]`, allowing
+`workspace_owner`, `workspace_admin` and `workspace_developer` with the workspace
+in their verified binding to deploy Functions from source. Falcone checks the
+roles and binding. The schema accepts names, an empty list (nobody), or exactly
+`["*"]`; mixed and embedded wildcards are refused. Defaults and build confinement
+stay unchanged.
+
+Deploy only once falcone #2502 (`5bdc3e3`) runs on falcone-staging. After merge,
+the administrator syncs staging (risk R2); the control plane restarts because its
+environment changes. The administrator then verifies with a developer, a viewer
+and a tenant administrator. Rollback: restore
+`["superadmin", "falcone-tester", "falcone-developer"]` and sync. Restore the names
+before returning to an older Falcone, which treats `"*"` as a user name.
+
 ## RC 2: workflow error exits and free step names (#224)
 
 Falcone-staging pins engine `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:acf225f08b67ea161df43e75d1f7610f19364a5fc5b88c3cc5e63f0b074d367c`
