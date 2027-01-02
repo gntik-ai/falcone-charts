@@ -5,7 +5,7 @@ The worker's init keeps workerHelperImage so an engine upgrade does not restart 
 ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:9e951e3fdb6f90ca2890f7ccdbd6297910639ee4c4969101964924f4e2a36a68
 {{- end -}}
 {{- define "in-falcone.alphaWorkflow.betaEngineImage" -}}
-ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:acf225f08b67ea161df43e75d1f7610f19364a5fc5b88c3cc5e63f0b074d367c
+ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:a4f7f1ef4d946822e4acd5549a6251dc73de3e070e0d6332b5cbfcfe6c12b4b9
 {{- end -}}
 {{- define "in-falcone.alphaWorkflow.workerHelperImage" -}}
 ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:1fefafd141b6d029f1fa0b5a3880f702877590b7ab2728bbe24bd0ccde78f039
