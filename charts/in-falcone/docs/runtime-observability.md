@@ -307,13 +307,13 @@ reset, an engine with no metrics and the initial infinite age. Promtool 3.2.1 is
 fetched from its GitHub release into `/tmp`, matching pinned Prometheus.
 
 Deployment is staging only, after both upstream metric commits and #225, separately
-from other monitoring changes. Before the full sync install images serving these
-endpoints; the worker already has them, while the engine image is delivered in a
-separate change. Keep the staging switch on during that rollout. The chart changes
-no image digest. The new port/environment settings restart engine and native
+from other monitoring changes. The #236 staging engine image now serves these
+endpoints after migration 011; the worker already has them. Keep the staging
+switch on during that rollout. The #234 monitoring change itself changes no
+image digest. The new port/environment settings restart engine and native
 worker pods. Administrator verification: both jobs up for every pod, run a test
 flow and confirm dashboard data, then deliberately fire and resolve one rule and
-verify email. Do not infer success from empty engine panels during the image gap.
+verify email. Verify engine series after the #236 full sync.
 
 Rollback: set `observability.workflowMetrics.enabled=false` in
 `values/staging.yaml`, then full sync with pruning. The engine/native worker pods

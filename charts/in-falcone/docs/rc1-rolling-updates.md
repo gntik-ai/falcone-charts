@@ -24,9 +24,33 @@ worker image. See the [Kubernetes lifecycle documentation](https://kubernetes.io
 Functions scripts or original alpha pool objects change. The old
 `falcone-alpha-workflow-worker` Deployment remains byte identical.
 
+## RC 2: staging engine metrics (#236, item 29)
+
+Falcone-staging pins engine `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:a4f7f1ef4d946822e4acd5549a6251dc73de3e070e0d6332b5cbfcfe6c12b4b9`
+(tag `git-b6f6b1d5c810`, commit `b6f6b1d`, `staging-images` run 53241692477).
+The administrator checked the digest in the registry. Falcone-workflow #490 / #491
+add waiting steps, late timers, retries and expired leases as metrics on port 9464.
+The wave-3 Job `in-falcone-alpha-workflow-migrate-b6f6b1d5c810` applies one new
+migration, 011: two indexes, two read policies and `workflow_metrics_totals()`.
+The Job grants that function to the runtime role itself.
+Only the engine and migration images change; `engineImage`, `workerHelperImage`
+and `workerImage` retain their pins, preserving the old worker and Functions pods.
+Production has no workflow resources. Delivery is falcone-staging only, risk R2.
+
+After merge, the administrator syncs falcone-staging in full and checks standing
+flows, both engine targets up, `falcone_workflow_*` series present, no engine alert,
+and completion of `in-falcone-alpha-workflow-migrate-b6f6b1d5c810`.
+
+Rollback: revert this change and sync in full, restoring engine
+`ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:acf225f08b67ea161df43e75d1f7610f19364a5fc5b88c3cc5e63f0b074d367c`
+and Job `in-falcone-alpha-workflow-migrate-fbc5be1bf757`. Migration 011 stays in
+the database; the older engine does not read it and remains compatible.
+`FalconeScrapeTargetDown` fires again until engine monitoring is switched off.
+The #234 switch also disables the native flow worker's monitoring.
+
 ## RC 2 engine update (#224, items 11 and 13)
 
-Staging now pins engine `acf225f08b67ea161df43e75d1f7610f19364a5fc5b88c3cc5e63f0b074d367c`
+The #224 rollout pinned engine `acf225f08b67ea161df43e75d1f7610f19364a5fc5b88c3cc5e63f0b074d367c`
 (tag `git-fbc5be1bf757`, commit `fbc5be1`, `staging-images` run 53224231962).
 It adds error exits (`onError`, #487), expression support for step names such as
 `ask`, `format` and `index` (#485), and restored database support (#483).
