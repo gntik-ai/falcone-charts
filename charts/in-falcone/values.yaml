@@ -45,6 +45,8 @@ global:
   # Beta, non-production (falcone-staging): at most 4 entries {name, tenantId, workspaceId}, one
   # Functions pool each, scoped to its own workspace. Needs alphaFunctions; refused in production.
   functionsPools: []
+  # CPU limit for every named pool worker; whole cores set preparation threads (at most 4).
+  functionsPoolsWorkerCpuLimit: "4"
   # Installation domain refused by Function HTTP egress; required when pools are enabled.
   functionsPublicDomainRoot: ""
   # Set true for one sync after emptying the list, to disable the removed pools' fetch clients.

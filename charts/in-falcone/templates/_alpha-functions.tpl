@@ -5,7 +5,7 @@
 {{- printf "%s/realms/in-falcone-platform" (trimSuffix "/" .Values.global.keycloakIssuerBaseUrl) -}}
 {{- end -}}
 {{- define "in-falcone.alphaFunctions.workerImage" -}}
-docker.io/gntik/falcone-serverless-worker@sha256:7abf37d46a5b6bb6280769f91b9ef7275fba3802f037427d7ad8fe812780754d
+docker.io/gntik/falcone-serverless-worker@sha256:0b9d362ad88fac3076c53014b748a6d7b67650748c5dc894e849dcdaf1ae018c
 {{- end -}}
 {{- define "in-falcone.alphaFunctions.pythonImage" -}}
 docker.io/library/python@sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d

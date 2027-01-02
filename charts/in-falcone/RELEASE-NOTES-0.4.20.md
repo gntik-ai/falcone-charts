@@ -456,3 +456,22 @@ recorded on issue #81 before release.
 objects, `{release}-control-plane` and `{release}-gateway`, where the Prometheus operator's
 kind exists. Only `values/staging-cluster.yaml` turns it on. Other installations render
 the same objects as before. No workload changes or restarts.
+
+
+## RC 2: four-core Functions preparation (#230)
+
+Staging's alpha and named pools use worker 0.2.8 pinned to
+`docker.io/gntik/falcone-serverless-worker@sha256:0b9d362ad88fac3076c53014b748a6d7b67650748c5dc894e849dcdaf1ae018c`.
+`global.functionsPoolsWorkerCpuLimit` defaults to `"4"` for all named pool workers,
+allowing up to four preparation threads. The alpha pool keeps two cores and its
+worker.toml bytes; requests, memory, storage, builder digest and language matrix
+stay unchanged. No compile_threads override is emitted. Default and production
+renders are unchanged; Chart.yaml remains 0.4.19.
+
+No chart quota or LimitRange covers these pools. Allow 4 additional CPU in limits
+per rolling pool including maxSurge 1 (16 for four pools); requests do not grow.
+After merge the administrator performs a full staging sync and checks new
+Functions in six languages, concurrent and older calls, pool restart continuity,
+and memory without OOMKilled during preparation. Revert and fully sync to restore
+worker 0.2.7; the cache stays valid and builder stays unchanged. See
+`docs/alpha-functions.md` for the rollback digest and quick single-thread override.

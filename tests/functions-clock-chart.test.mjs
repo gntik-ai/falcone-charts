@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 import { render, allContainers, umbrellaChart } from './blackbox/fixtures/blackbox.mjs';
 
-const worker = '7abf37d46a5b6bb6280769f91b9ef7275fba3802f037427d7ad8fe812780754d';
+const worker = '0b9d362ad88fac3076c53014b748a6d7b67650748c5dc894e849dcdaf1ae018c';
 const builder = '63c2ef2f9ee4f6efe2f3da5885b53372a513ab02c5aa5ee725b3230a8948cffa';
 const previousWorker = '682acd240806ace76b2bdc13715d4a7f043742b36346856b24f4f02432889af1';
 const previousBuilder = 'cdea2febae916a12b4b82836ad37464c74ebcf75eb1559f8d2f932dc0978bd60';

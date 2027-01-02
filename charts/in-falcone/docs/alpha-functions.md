@@ -13,11 +13,12 @@ commit `6ddf317456fae1b7697e56071bbf73c284267c46`, CI run `50726873625`:
 
 - Manifest: `ghcr.io/gntik-ai/in-falcone-fn-runtime@sha256:2c15daac5cd38ebbaa9cacacfd1f86754bf2decf4a7a673d459902adcbc0356c`.
 - Component layer / artifact id: `sha256:5b1f5a4e00c1000d76ec9fa6bb2e40e1b80d0d170270b7bb23bee1275ab2b4e4`.
-- Worker 0.2.7: `docker.io/gntik/falcone-serverless-worker@sha256:7abf37d46a5b6bb6280769f91b9ef7275fba3802f037427d7ad8fe812780754d`.
+- Worker 0.2.8: `docker.io/gntik/falcone-serverless-worker@sha256:0b9d362ad88fac3076c53014b748a6d7b67650748c5dc894e849dcdaf1ae018c`.
 
 Since 0.2.5, the worker prepares listed components before requests and retains prepared results
-in the pool cache. See [Functions HTTPS calls and secrets](#rc-1-functions-https-calls-and-secrets-issue-215) for the current
-versions and the way back.
+in the pool cache. See [four-core preparation](#rc-2-four-core-preparation-issue-230) for the current
+worker settings and way back. The builder remains the revision 18 digest recorded
+in [Functions HTTPS calls and secrets](#rc-1-functions-https-calls-and-secrets-issue-215).
 
 Setting names were checked against falcone's
 [request-time handoff at 5fe019b](https://github.com/gntik-ai/falcone/blob/5fe019b/docs/reference/architecture/python-alpha-staging-proof.md),
@@ -551,8 +552,8 @@ the former builder go together. The key `secrets_endpoint` exists since worker 0
 
 ## RC 1: Functions HTTPS calls and secrets (issue #215)
 
-The alpha and named Functions pools use worker 0.2.7:
-`docker.io/gntik/falcone-serverless-worker@sha256:7abf37d46a5b6bb6280769f91b9ef7275fba3802f037427d7ad8fe812780754d`.
+Issue #215 introduced HTTPS calls and secrets. The alpha and named Functions pools now use worker 0.2.8:
+`docker.io/gntik/falcone-serverless-worker@sha256:0b9d362ad88fac3076c53014b748a6d7b67650748c5dc894e849dcdaf1ae018c`.
 Staging uses the revision 18 Function builder:
 `ghcr.io/gntik-ai/falcone-function-builder@sha256:63c2ef2f9ee4f6efe2f3da5885b53372a513ab02c5aa5ee725b3230a8948cffa`.
 Deploy these only together. Go, Java and .NET Functions gain HTTPS calls and
@@ -583,5 +584,44 @@ and builder
 `ghcr.io/gntik-ai/falcone-function-builder@sha256:cdea2febae916a12b4b82836ad37464c74ebcf75eb1559f8d2f932dc0978bd60`
 only together. After rollback, Go, Java and .NET Functions that use a helper may
 need a deployment without it. Python, JavaScript and TypeScript are not affected.
-Earlier rollout and rollback sections are historical; this section gives the
-current image pair and way back.
+This rollback is historical; the RC 2 section below gives the current way back.
+
+## RC 2: four-core preparation (issue #230)
+
+Worker 0.2.8 prepares new components with as many threads as its CPU limit has
+whole cores, capped at four (falcone-serverless #568). Set
+`global.functionsPoolsWorkerCpuLimit` to change the CPU limit of all named pool
+workers; its default is `"4"`. Their CPU request stays 250m, memory request/limit
+stays 1Gi/3Gi and ephemeral-storage request/limit stays 1Gi/5Gi. The alpha pool
+keeps its CPU limit of 2 and its worker.toml is unchanged. The builder remains
+revision 18 at the digest above; the language matrix is unchanged.
+
+No `compile_threads` is configured: the worker derives it from the CPU limit.
+For a quick preparation rollback of only the named pools, add `compile_threads = 1`
+to the worker TOML produced only in
+`charts/in-falcone/files/alpha-functions-pools/configure.mjs`, beside
+`ready_after_prepare_ms`. To cover both the alpha pool and every named pool, add
+it instead in `charts/in-falcone/files/alpha-functions/configure.mjs`, beside
+`pool_id`: the named-pool script imports the alpha configuration. Never add it
+to both files, which would produce a duplicate TOML key. In either case it must
+be a top-level key before the first table (`[egress]`), not appended to the end
+of the generated text. Perform a full falcone-staging sync afterwards.
+
+No chart quota or LimitRange applies to the pool namespace: the build and large-task
+quotas govern separate namespaces. Each named pool needs 2 more CPU in limits
+than before, including its second pod during an update (`maxSurge: 1`): 4 more
+CPU per updating pool, or 16 more for four simultaneously updating pools.
+Requests and scheduling reservations do not increase.
+
+After merge, the administrator performs a full falcone-staging sync; both named
+and alpha workers restart for the new digest. Compare first calls of new
+Functions in all six languages before and after, calls of other Functions during
+preparation, older Functions, and a pool restart without failed calls. Watch
+memory during four-thread preparation: the unchanged memory limit must cause no
+OOMKilled restart. These are administrator checks, not render-test claims.
+
+### Way back for RC 2
+
+Revert the merge and perform a full sync. Restore worker 0.2.7:
+`docker.io/gntik/falcone-serverless-worker@sha256:7abf37d46a5b6bb6280769f91b9ef7275fba3802f037427d7ad8fe812780754d`.
+The builder stays unchanged and the prepared-component cache remains valid.

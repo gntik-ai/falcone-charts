@@ -87,8 +87,8 @@ for (const [profile, args] of [['defaults with components enabled', defaultArgs]
       const hashes = Object.fromEntries(documents(current).map(raw => {
         const kind = raw.match(/^kind: (.+)$/m)[1];
         const name = raw.match(/^  name: (.+)$/m)[1];
-        // #215 moves the alpha pool to worker 0.2.7; only that reference may differ from the recorded bytes.
-        return [`${kind}/${name}`, sha256(raw.replaceAll('7abf37d46a5b6bb6280769f91b9ef7275fba3802f037427d7ad8fe812780754d', '4ff5fd476885e10de0ccc4cfce266db100a8854b6121d2adfeb29b766dc16630'))];
+        // #230 moves the alpha pool to worker 0.2.8; only that reference may differ from the recorded bytes.
+        return [`${kind}/${name}`, sha256(raw.replaceAll('0b9d362ad88fac3076c53014b748a6d7b67650748c5dc894e849dcdaf1ae018c', '4ff5fd476885e10de0ccc4cfce266db100a8854b6121d2adfeb29b766dc16630'))];
       }));
       assert.deepEqual(hashes, original, 'raw rendered document hashes captured before #204');
     }

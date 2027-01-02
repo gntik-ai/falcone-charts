@@ -53,6 +53,8 @@ test('alpha worker remains byte-identical and the pool changes only its id, prof
   // Baseline worker text from the unchanged alpha script at 8d79d108.
   assert.equal(createHash('sha256').update(alpha.worker).digest('hex'), '2eb07bbbae4bf091b958ac5c827469b50386ac2eae3892767014094ec93287a7');
   const pool = poolConfiguration(ids, settings, publicPem);
+  assert.doesNotMatch(alpha.worker, /compile_threads/);
+  assert.doesNotMatch(pool.worker, /compile_threads/);
   assert.match(pool.worker, /^secrets_endpoint = .*\nready_after_prepare_ms = 480000$/m);
   assert.equal(pool.worker.replace(/^pool_id = .*$/m, 'pool_id = "falcone-staging-python-alpha"')
     .replace(/^secrets_endpoint = .*\nready_after_prepare_ms = .*\n/m, '')
