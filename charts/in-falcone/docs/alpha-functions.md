@@ -361,8 +361,18 @@ named tester deploys a Python Function from source in the staging console and
 verifies that it still builds and runs, and that one in Java and one in .NET build
 and run. Local render
 tests do not establish deployment success.
-The TLS sidecar accepts only POST `/v1/internal/function-builds/<build-id>/result` and forwards to
-the local control plane, which authenticates the upload and checks build ownership. No Secret values are rendered by this feature.
+The TLS sidecar accepts POST `/v1/internal/function-builds/<build-id>/result` and
+GET `/v1/internal/function-builds/<build-id>/packages/<sha256>` (exactly 64 lower-case
+hex digits, no query or request body). HEAD and all other routes are refused.
+Package responses stream with backpressure, a 10 MiB limit, a 60-second total
+deadline and at most four concurrent reads per build pod. Only status, content type
+and length are forwarded. Logs contain method, validated build id, status and byte
+count, never the token or raw URL. Upload limits remain unchanged.
+The local control plane authenticates the same one-time token and checks build
+ownership; package reads do not consume it (up to 30 files with repeats, then the
+result upload). The namespace quota admits three builds with an additional package
+container each (requests 50m CPU/64 MiB, limits 200m/128 MiB), including the
+LimitRange's default ephemeral storage request and limit. No Secret values are rendered by this feature.
 
 To go back to the previous builder, put the worker back as well
 (see [the way back](#rc-1-worker-025-workspace-secrets-and-restarts-issue-206)).

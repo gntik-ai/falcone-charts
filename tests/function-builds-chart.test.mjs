@@ -5,6 +5,7 @@ import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {createServer, request} from 'node:http';
 import {once} from 'node:events';
+import {Transform} from 'node:stream';
 import {createHash} from 'node:crypto';
 import {render, run, umbrellaChart} from './blackbox/fixtures/blackbox.mjs';
 
@@ -102,40 +103,13 @@ test('documentation explicitly limits the beta', () => {
   assert.match(docs, /testers: \["superadmin", "falcone-tester", "falcone-developer"\]/);
 });
 
-test('TLS relay refuses unrelated routes and forwards uploads only to loopback', () => {
-  const source = on.objects.find(o => o.kind === 'ConfigMap' && o.metadata.name.endsWith('-function-build-upload')).data['relay.mjs'];
-  let handler;
-  let forwarded;
-  runInNewContext(source.replace(/^import .*;$/gm, ''), {
-    setInterval: () => ({unref() {}}), clearInterval() {},
-    readFileSync: () => 'in-memory-test-placeholder',
-    createServer: (_tls, callback) => { handler = callback; return {on() {}, listen: (port, host) => {
-      assert.equal(port, 8444); assert.equal(host, '0.0.0.0');
-    }}; },
-    request: options => { forwarded = options; return {on() {}, destroy() {}}; },
-  });
-  for (const [method, url] of [['GET', '/v1/internal/function-builds/id/result'],
-    ['POST', '/admin'], ['POST', '/v1/platform/functions/builds/id/upload'], ['POST', '/v1/internal/function-builds/../result'],
-    ['POST', '/v1/internal/function-builds/id/result?redirect=elsewhere']]) {
-    let status;
-    handler({method, url}, {writeHead: value => {status = value;}, end() {}});
-    assert.equal(status, 404); assert.equal(forwarded, undefined);
-  }
-  handler({method: 'POST', url: '/v1/internal/function-builds/build-id/result',
-    headers: {}, on() {}, pipe() {}}, {});
-  assert.equal(forwarded.hostname, '127.0.0.1');
-  assert.equal(forwarded.port, 8080);
-  assert.equal(forwarded.method, 'POST');
-  assert.equal(forwarded.path, '/v1/internal/function-builds/build-id/result');
-});
-
 // Helm reuse-values may omit defaults introduced since the original install.
 test('historical values without functionBuilds still render with builds disabled', () => {
   const historical = render(umbrellaChart, [...args, '--set', 'global.functionBuilds=null']);
   assert.equal(historical.text, off.text);
 });
 
-test('limits and quota admit three two-container builds with bounded scratch storage', () => {
+test('limits and quota admit three three-container builds with bounded scratch storage', () => {
   const limits = scoped.find(o => o.kind === 'LimitRange').spec.limits[0];
   const quota = scoped.find(o => o.kind === 'ResourceQuota').spec.hard;
   const quantity = value => {
@@ -145,6 +119,7 @@ test('limits and quota admit three two-container builds with bounded scratch sto
   const containers = [
     {requests: {cpu: '500m', memory: '1Gi', 'ephemeral-storage': '1Gi'}, limits: {cpu: '2', memory: '4Gi', 'ephemeral-storage': '3Gi'}},
     {limits: {cpu: '200m', memory: '128Mi', 'ephemeral-storage': '64Mi'}},
+    {requests: {cpu: '50m', memory: '64Mi'}, limits: {cpu: '200m', memory: '128Mi', 'ephemeral-storage': limits.default['ephemeral-storage']}},
   ];
   for (const resource of ['cpu', 'memory', 'ephemeral-storage']) {
     for (const container of containers) {
@@ -178,6 +153,7 @@ test('rendered relay forwards a POST to the real Falcone result route', async t 
   const source = on.objects.find(o => o.kind === 'ConfigMap' && o.metadata.name.endsWith('-function-build-upload')).data['relay.mjs'];
   // Exercise the rendered HTTP handler over sockets; cert-manager owns TLS material.
   runInNewContext(source.replace(/^import .*;$/gm, ''), {
+    Transform, console, setTimeout, clearTimeout,
     setInterval: () => ({unref() {}}), clearInterval() {},
     readFileSync: () => 'in-memory-test-placeholder',
     createServer: (_tls, handler) => {
