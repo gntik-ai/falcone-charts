@@ -43,11 +43,11 @@ spec:
     count/jobs.batch: "3"
     pods: "3"
     requests.cpu: "3"
-    limits.cpu: "7"
+    limits.cpu: "8"
     requests.memory: 4Gi
     limits.memory: 13Gi
     requests.ephemeral-storage: 6Gi
-    limits.ephemeral-storage: 12Gi
+    limits.ephemeral-storage: 24Gi
     requests.storage: "0"
     persistentvolumeclaims: "0"
 ---

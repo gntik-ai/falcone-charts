@@ -475,3 +475,24 @@ Functions in six languages, concurrent and older calls, pool restart continuity,
 and memory without OOMKilled during preparation. Revert and fully sync to restore
 worker 0.2.7; the cache stays valid and builder stays unchanged. See
 `docs/alpha-functions.md` for the rollback digest and quick single-thread override.
+
+## RC 2: source build package reads
+
+The build upload relay now also streams GET
+`/v1/internal/function-builds/<build-id>/packages/<sha256>` to the local control
+plane with the existing token. Package reads are limited to 10 MiB, 60 seconds
+and four concurrent requests per build pod, with backpressure and safe request
+logging. Queries, bodies, HEAD and other routes are refused; upload behavior and
+NetworkPolicies are unchanged. Namespace quotas admit the extra small package
+container, including default ephemeral storage, without increasing build concurrency.
+
+Relay logs include response completion and use a null status when no headers were
+sent. Upstream connection failures before headers return 503. Disconnected
+pipelined reads release their concurrency slots and are logged exactly once.
+Early upload rejections drain the remaining request body so clients can finish
+sending before reading the response.
+
+Sync falcone-staging when no build is running: the control plane restarts to load
+the relay. Package builds require the companion Falcone endpoint and builder image;
+verify them on staging after those are available. Revert and sync to roll back;
+builds without packages continue to work, while package builds require this change.
