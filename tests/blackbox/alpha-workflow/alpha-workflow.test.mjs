@@ -106,11 +106,11 @@ const unchanged = {
 };
 
 // The named pool's hash includes #206's progress deadline, component-sync startupProbe and settings checksum.
-// #200, #206, #210 and #215 move the Functions pools from worker 0.2.2 to 0.2.7. Only that reference may differ from the
-// recorded bytes, so it is put back before hashing.
+// #200, #206, #210, #215 and #230 move the Functions pools from worker 0.2.2 to 0.2.8. That reference and the named worker CPU limit
+// are restored before hashing the recorded bytes.
 const functionsWorker = digest => `docker.io/gntik/falcone-serverless-worker@sha256:${digest}`;
 const recordedFunctionsWorker = functionsWorker('8b6aef81f474791785dcca3068892d7563e21957f200635aaed4bcfc0a7a42c3');
-const currentFunctionsWorker = functionsWorker('7abf37d46a5b6bb6280769f91b9ef7275fba3802f037427d7ad8fe812780754d');
+const currentFunctionsWorker = functionsWorker('0b9d362ad88fac3076c53014b748a6d7b67650748c5dc894e849dcdaf1ae018c');
 
 test('the original worker and alpha pool keep their bytes; named pools include the RC1 rollout settings', () => {
   assert.equal(staging.text.includes(recordedFunctionsWorker), false);
@@ -130,6 +130,8 @@ function unchangedHashes() {
       const port = ', {name: metrics, containerPort: 9090}';
       assert.equal(document.split(port).length - 1, 1, 'named pool adds exactly one metrics port');
       document = document.replace(port, '');
+      assert.equal(document.split('limits: {cpu: "4", memory: 3Gi').length - 1, 1);
+      document = document.replace('limits: {cpu: "4", memory: 3Gi', 'limits: {cpu: "2", memory: 3Gi');
     }
     // The registration Job follows the control-plane release, which changes on its own.
     return [`${kind}/${metadata.name}`, sha256(document.replaceAll(controlPlaneImage, 'CONTROL_PLANE_IMAGE')
