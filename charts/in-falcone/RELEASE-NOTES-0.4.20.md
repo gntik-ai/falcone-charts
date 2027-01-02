@@ -44,6 +44,23 @@ healthy sync without a recipient, then verifies delivery and resolution, clean
 logs and monitoring-check CHECK ALERTS. Disable the switch and sync with pruning
 to roll back; retained OpenBao mail records are not deleted.
 
+## RC 2: workflow error exits and free step names (#224)
+
+Falcone-staging pins engine `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:acf225f08b67ea161df43e75d1f7610f19364a5fc5b88c3cc5e63f0b074d367c`
+(tag `git-fbc5be1bf757`, commit `fbc5be1`, staging-images run 53224231962).
+Steps can select the next step on failure with `onError` (#487); names such as
+`ask`, `format` and `index` work in expressions (#485); restored databases work
+(#483). The migration Job is `in-falcone-alpha-workflow-migrate-fbc5be1bf757`;
+there is no new migration beyond 010. Worker and Functions image pins stay unchanged.
+
+After merge, the administrator fully syncs falcone-staging (risk R2) and verifies
+standing flows, an error-exit flow and a flow with a step named `ask`.
+Rollback: revert this change and sync in full, restoring engine
+`ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:767b19f0a68640b171e2f3adaea4c68187e57d14fc469e3ceebfb070376390f3`
+and Job `in-falcone-alpha-workflow-migrate-ff8da1c08e30`.
+Before going back, no published flow may use `onError`, and no open run of such
+a flow may be under way.
+
 ## RC 2: private gateway counts (#222)
 
 Move APISIX Prometheus metrics to a dedicated internal ClusterIP Service on 9091,
