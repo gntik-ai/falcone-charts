@@ -7,17 +7,17 @@ mounts or `FLOWS_NATIVE_*` settings. There are no production value changes.
 
 ## Image provenance
 
-For RC 1 backlog item 25 (#212), falcone-staging uses engine tag
-`git-ff8da1c08e30`, commit `ff8da1c08e30356b88668840eb34cc642d23485d`,
-built by `staging-images` run 52851257392 (falcone-workflow #479 / #480).
-A claimed step whose worker is lost before begin returns to the queue without
-using an attempt. A database connection lost during a transaction fails that
-transaction rather than terminating the engine. Delivery is staging only, risk R2,
-after #210 and before the flows and Functions dashboard/alerts item.
+For RC 2 items 11 and 13 (#224), falcone-staging uses engine tag
+`git-fbc5be1bf757`, commit `fbc5be1`, built by `staging-images` run
+53224231962. The administrator checked the digest in the registry.
+A step can name the step that follows when it fails using `onError`
+(falcone-workflow #487). Step names such as `ask`, `format` and `index` work
+in expressions (#485), and a restored database works (#483).
+Delivery is falcone-staging only, risk R2.
 
 | Process | Immutable reference |
 | --- | --- |
-| Engine, its configuration inits and TLS relay, PostgreSQL roles init, migration | `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:767b19f0a68640b171e2f3adaea4c68187e57d14fc469e3ceebfb070376390f3` |
+| Engine, its configuration inits and TLS relay, PostgreSQL roles init, migration | `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:acf225f08b67ea161df43e75d1f7610f19364a5fc5b88c3cc5e63f0b074d367c` |
 | Worker's configuration init | `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:1fefafd141b6d029f1fa0b5a3880f702877590b7ab2728bbe24bd0ccde78f039` |
 | Worker and invoke-credential refresher | `ghcr.io/gntik-ai/falcone-workflow-alpha-worker@sha256:35ed6275b9549c374e15f89d9631e580de7e8aa52e9d4f068eb7ae96cb06bed7` |
 
@@ -35,8 +35,8 @@ client deployed by falcone PR #2224 at `ef98c61` (`git-ef98c61` in staging Argo 
 The existing OpenBao credential seed runs in Argo Sync wave 1. Alpha ExternalSecrets,
 public configuration, relay script, network policies and the engine Certificate
 are wave 2 (the self-signed Issuer is wave 1). The ordinary migration Job is wave 3.
-Its new name, `in-falcone-alpha-workflow-migrate-ff8da1c08e30`, replaces the previous
-`in-falcone-alpha-workflow-migrate-c12f4ac88e43` name. On the upgrade sync Argo
+Its new name, `in-falcone-alpha-workflow-migrate-fbc5be1bf757`, replaces the previous
+`in-falcone-alpha-workflow-migrate-ff8da1c08e30` name. On the upgrade sync Argo
 creates a fresh Job rather than updating a completed Job's immutable pod template;
 normal Job health blocks wave 6 until it succeeds. It uses the new engine digest
 for both roles init and migration. Retain the completed Job for inspection; no
@@ -180,19 +180,21 @@ was created, ran and completed successfully before the new wave-6 engine started
 On a database at version 010 it has nothing to apply. Check that the engine
 is ready and its `image`/`imageID` match the recorded digest, that the worker pod
 is still the same one as before the sync, and that the standing Beta flows finish
-as before. Do not treat a retained old completed migration Job as evidence of
+as before. Test one flow with an error exit and one with a step named `ask`.
+Do not treat a retained old completed migration Job as evidence of
 this upgrade.
 
 Rollback must update both the engine image pin and the migration Job name. Revert
 the whole pull request, which restores them together:
 
-* Engine: `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:d6a014f265bd4ccbf07594b38be3433aa65a8e653b09e2aa2a7766a9b481463a`.
-* Migration Job: `in-falcone-alpha-workflow-migrate-c12f4ac88e43`.
+* Engine: `ghcr.io/gntik-ai/falcone-workflow-alpha-engine@sha256:767b19f0a68640b171e2f3adaea4c68187e57d14fc469e3ceebfb070376390f3`.
+* Migration Job: `in-falcone-alpha-workflow-migrate-ff8da1c08e30`.
 
-Then perform a full sync. The worker image does not change. The migration Job image
+Before going back, no published flow may use `onError`, and no open run of
+such a flow may be under way. Then perform a full sync. The worker image does not change. The migration Job image
 comes from `betaEngineImage`, including its roles init. Changing that helper alone
 would patch a completed Job's immutable pod template and fail sync in wave 3,
-blocking the wave-6 engine rollback. The revert gives the `c12f4ac88e43` Job its
+blocking the wave-6 engine rollback. The revert gives the `ff8da1c08e30` Job its
 original template, so a retained one is left as it is.
 
 There is no data migration to reverse. Retain roles, database, OpenBao records
