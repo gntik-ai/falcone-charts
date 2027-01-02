@@ -1,0 +1,71 @@
+{
+  "sources": {
+    "engine": "gntik-ai/falcone-workflow@b6f6b1d5c8105a7274734784606083f099d9ad79 packages/engine/src/metrics/catalogue.ts",
+    "worker": "gntik-ai/falcone@ff0f5a84c19739a2dfc390cb74cd55625c2daeb2 docs/reference/rc1-runtime-metrics.md"
+  },
+  "metrics": {
+    "falcone_workflow_start_acknowledgement_seconds_bucket": [
+      "outcome",
+      "le"
+    ],
+    "falcone_workflow_start_acknowledgement_seconds_sum": [
+      "outcome"
+    ],
+    "falcone_workflow_start_acknowledgement_seconds_count": [
+      "outcome"
+    ],
+    "falcone_workflow_starts_total": [
+      "outcome"
+    ],
+    "falcone_workflow_transitions_total": [
+      "outcome"
+    ],
+    "falcone_workflow_lease_expiries_total": [
+      "task_type"
+    ],
+    "falcone_workflow_retries_total": [
+      "task_type"
+    ],
+    "falcone_workflow_ready_task_queue_age_seconds": [
+      "task_type"
+    ],
+    "falcone_workflow_timer_lag_seconds": [],
+    "falcone_workflow_running_activities": [
+      "task_type"
+    ],
+    "falcone_workflow_waiting_runs": [
+      "wait_kind"
+    ],
+    "falcone_workflow_metrics_age_seconds": [],
+    "falcone_workflow_database_unavailable": [
+      "process_role"
+    ],
+    "falcone_flow_step_duration_seconds_bucket": [
+      "step_kind",
+      "result",
+      "le"
+    ],
+    "falcone_flow_step_duration_seconds_sum": [
+      "step_kind",
+      "result"
+    ],
+    "falcone_flow_step_duration_seconds_count": [
+      "step_kind",
+      "result"
+    ],
+    "falcone_flow_steps_running": [
+      "step_kind"
+    ],
+    "falcone_flow_step_errors_total": [
+      "step_kind",
+      "error_class"
+    ],
+    "falcone_flow_worker_claims_total": [
+      "result"
+    ],
+    "falcone_flow_worker_report_retries_total": [],
+    "falcone_flow_worker_last_claim_age_seconds": [],
+    "falcone_flow_worker_capacity": [],
+    "falcone_flow_worker_in_use": []
+  }
+}

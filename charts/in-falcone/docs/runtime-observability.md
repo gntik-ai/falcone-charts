@@ -161,12 +161,11 @@ cover each configured Functions pool with no answering metrics
 target for five minutes, including targets that vanished from discovery. The
 existing target-down rule covers individual workers that still have an `up=0`
 series. The pool label used to detect a vanished pool is never included in email.
-There is no invented worker or timer metric: the workflow engine and flow workers
-still expose no scrape endpoint, and the engine's last-request gauge may be old.
-There is no flow-worker liveness metric. `falcone_function_pool_full_total` counts
-refused calls without pool identity; five refusals in ten minutes cannot establish
-continuous fullness for ten minutes or identify the full pool. There is no metric
-for a late wait inside a run; only scheduled starts are measured. These gaps remain.
+With `observability.workflowMetrics.enabled`, RC 2 (#234) also reads the engine
+and native flow worker directly (see below). The old last-request gauge can still
+be old. `falcone_function_pool_full_total` counts refusals without pool identity;
+five refusals in ten minutes cannot establish continuous fullness for ten minutes
+or identify the full pool. These Functions pool gaps remain.
 
 After #222 is merged and this change is merged, the administrator runs a full
 `falcone-staging` sync. Verify that it completes healthy with the recipient absent.
@@ -212,3 +211,112 @@ To switch off or roll back, set `global.observabilityAlertEmail.enabled: false` 
 All new resources, notification routing, email-only rules and text disappear.
 The recipient record stays unused; the administrator can remove it. Keep
 `alpha/workflow/email`, which the native worker still uses.
+
+
+## RC 2: Workflows engine and native flow worker (#234)
+
+`observability.workflowMetrics.enabled` is the single switch for the additional
+ports, environment settings, metrics-only Services, scrape jobs, rules, dashboard
+and monitoring-check queries. It defaults to false (also for reused values that
+omit the block); `values/staging.yaml` enables it. Existing application Services
+and gateway routes acquire no metrics port. Only enabled engine/native worker
+Deployments receive their listener and discovery resources.
+
+The metric contract is fixed by these merged commits, not inferred from names:
+
+- Engine: `gntik-ai/falcone-workflow` commit
+  `b6f6b1d5c8105a7274734784606083f099d9ad79`,
+  `packages/engine/src/metrics/catalogue.ts` (#490).
+- Native flow worker: `gntik-ai/falcone` commit
+  `ff0f5a84c19739a2dfc390cb74cd55625c2daeb2`,
+  `docs/reference/rc1-runtime-metrics.md` (#2511).
+
+The complete supplied names and labels are stored in
+`files/monitoring/workflow-metrics-catalogue.json`. Tests reject unknown series in
+the new rules, dashboard and check. Histogram bucket/count/sum series are expanded
+there. No tenant, workspace, flow or run identifier is selected or grouped.
+
+The engine serves `/metrics` on TCP 9464 (`FW_METRICS_PORT`), the native worker
+on TCP 9465 (`NATIVE_WORKER_METRICS_PORT`). Jobs `falcone-workflow-engine` and
+`falcone-flow-worker` scrape every 30 seconds, with the existing sample and label
+value limits. Tokenless installs use internal headless metrics Services and DNS A
+records, one address per pod. Token-enabled installs discover only the matching
+pod selectors and named metrics port; they do not create those Services or opt
+into the generic annotated-pod job. Optional ServiceMonitors use the same job
+names, path, interval and limits, selecting those headless Services.
+
+NetworkPolicies extend the existing engine/worker policies without changing their
+other ingress or egress. Metrics admit only the release's bundled Prometheus and,
+when ServiceMonitors are enabled, the existing explicit operator peers in
+`observability.serviceMonitors.gatewayMetricsAllowedFrom`. Staging's configured
+peer is the second monitoring installation described above; no new readers are
+introduced. Enforcement requires a policy-enforcing CNI.
+
+The Workflows dashboard shows starts by outcome, start acknowledgement p50/p95,
+waiting runs by wait kind, running activities by task type, oldest waiting step,
+timer lag, steps by kind/result, step duration p50/p95 by kind, engine retries,
+worker report retries, worker slots in use/capacity and claims by result. Panels
+show **No data** for absent series; queries do not replace absence with zero.
+Shared database snapshots (queue age, timer lag, running activities, waiting runs)
+use max across engine copies; counters use rate/increase per pod before summing.
+The contract has no running-run count, run-duration metric or outbox metrics;
+those panels are omitted. Running activities are labelled as activities, not runs.
+
+The seven additional rules (six alert names) live in `_runtime-rules.tpl`, group `falcone-workflows`,
+and are identical in bundled Prometheus and PrometheusRule. Like existing runtime
+rules they also follow `observability.alerts.enabled`. All thresholds and hold
+periods below are configurable under `observability.workflowMetrics`. Each rule
+has static `summary` and `first_check` annotations for #225's email format.
+
+| Alert | Default condition | First checks / interpretation |
+| --- | --- | --- |
+| `FalconeWorkflowStepsWaiting` | max ready queue age > `queueAgeSeconds=120` for `queueFor=10m` | Check engine queue age, worker pods, slots and claims. This is the oldest ready step, not a run awaiting approval. |
+| `FalconeWorkflowTimersLate` | max timer lag > `timerLagSeconds=60` for `timerFor=10m` | Check engine scheduling and PostgreSQL. |
+| `FalconeFlowWorkerNotClaiming` | min last-claim age among pods with free slots > `claimAgeSeconds=300`, with `workerFor=0m` (age already measures the five-minute wait); a separate rule with the same alert name requires no worker target up for `workerMissingFor=5m` | Check worker pods/discovery and capacity. Fully occupied workers are excluded from the age comparison. Age also grows when every workspace with unfinished runs is at its own limit; inspect `falcone_flow_worker_claims_total{result="error"}` and `{result="refused"}` before assuming a stalled process. No remaining worker pod also fires. |
+| `FalconeWorkflowDatabaseUnavailable` | each pod's database_unavailable{process_role="engine"} = 1 for `databaseFor=3m` | Check that pod's PostgreSQL connection and database health. A healthy engine copy cannot hide another copy's failure. |
+| `FalconeWorkflowLeaseExpiries` | sum of per-pod lease counter increases > `leaseExpiries=10` in `leaseWindow=15m` | Check worker restarts, lease renewal and step execution. Counter resets are handled before aggregation. |
+| `FalconeWorkflowMetricsStale` | each pod's metrics_age_seconds > `metricsAgeSeconds=300` with `metricsFor=0m` (age already measures five minutes) | Check that pod's snapshot reader and database. +Inf before its first good read counts as stale. |
+
+Database and age alerts compare reported series per pod: absence alone never
+fires either. An older engine image serving no `/metrics` therefore does not
+cause a misleading database or stale-snapshot alert. The existing
+`FalconeScrapeTargetDown` rule is unchanged and fires after five minutes for
+any failing Falcone target, including an engine image without `/metrics`.
+The metrics-only headless Services set `publishNotReadyAddresses: true` so
+DNS discovery keeps scraping NotReady pods. Engine readiness includes a real
+PostgreSQL check: losing the database must not remove that pod's metrics target
+before its three-minute database alert can fire. This also preserves per-pod
+snapshot-age and scrape-failure visibility when another engine copy is healthy.
+A discovered failing target yields up=0; a completely absent engine target does
+not yield database or stale-snapshot data. Inspect discovery if no engine target
+appears at all.
+
+The monitoring check adds aggregated target counts/up counts, counts of active
+workflow alerts by name/state, the loaded workflow rule count, and aggregated
+queue age, timer lag, snapshot age, database status, worker claim age, slots and
+claim results. It prints no tenant, workspace, flow or run labels. Missing results
+remain `(none)`; this is not evidence that a rule or endpoint is healthy.
+
+Validation: `tests/workflow-metrics-chart.test.mjs` is imported by the existing
+baseline chart test that the PR check runs. It renders switch on/off, both
+discovery modes and operator resources, checks the metric catalogue and runs
+promtool check/test against enabled rendered rules. Its dedicated
+`tests/fixtures/alert-rules/workflow.rules.test.yml` covers firing/quiet cases,
+one failing database copy, absent/down workers, a fully busy worker, counter
+reset, an engine with no metrics and the initial infinite age. Promtool 3.2.1 is
+fetched from its GitHub release into `/tmp`, matching pinned Prometheus.
+
+Deployment is staging only, after both upstream metric commits and #225, separately
+from other monitoring changes. Before the full sync install images serving these
+endpoints; the worker already has them, while the engine image is delivered in a
+separate change. Keep the staging switch on during that rollout. The chart changes
+no image digest. The new port/environment settings restart engine and native
+worker pods. Administrator verification: both jobs up for every pod, run a test
+flow and confirm dashboard data, then deliberately fire and resolve one rule and
+verify email. Do not infer success from empty engine panels during the image gap.
+
+Rollback: set `observability.workflowMetrics.enabled=false` in
+`values/staging.yaml`, then full sync with pruning. The engine/native worker pods
+restart again; their flow state and data are unchanged. Extra ports, discovery,
+rule group, dashboard and check queries disappear; ordinary application traffic
+and existing runtime monitoring remain.

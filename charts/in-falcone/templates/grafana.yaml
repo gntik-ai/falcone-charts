@@ -42,6 +42,10 @@ metadata:
   name: {{ $fullname }}-grafana-dashboards
   labels: {{- include "in-falcone.labels" . | nindent 4 }}
 data:
+  {{- if (dig "enabled" false (.Values.observability.workflowMetrics | default dict)) }}
+  falcone-workflows.json: |
+{{ .Files.Get "files/grafana/falcone-workflows.json" | indent 4 }}
+  {{- end }}
   falcone-runtime.json: |
 {{ .Files.Get "files/grafana/falcone-runtime.json" | indent 4 }}
   falcone-platform-overview.json: |

@@ -210,6 +210,9 @@ spec:
           {{- end }}
           securityContext: {{ include "in-falcone.alphaWorkflow.security" $ | nindent 12 }}
           env:
+            {{- if and (eq $role "engine") (dig "enabled" false ($.Values.observability.workflowMetrics | default dict)) }}
+            - {name: FW_METRICS_PORT, value: "9464"}
+            {{- end }}
             - {name: FW_HEALTH_PORT, value: {{ ternary "8080" "8081" (eq $role "engine") | quote }}}
             - {name: FW_DB_RUNTIME_URL, value: "postgres://{{ $.Release.Name }}-postgresql:5432/falcone_workflow_alpha"}
             - {name: FW_DB_RUNTIME_USER, value: alpha_workflow_runtime}
@@ -234,6 +237,9 @@ spec:
             {{- end }}
           ports:
             - {name: health, containerPort: {{ ternary 8080 8081 (eq $role "engine") }}}
+            {{- if and (eq $role "engine") (dig "enabled" false ($.Values.observability.workflowMetrics | default dict)) }}
+            - {name: metrics, containerPort: 9464}
+            {{- end }}
           readinessProbe:
             httpGet: {path: /readyz, port: health}
           livenessProbe:

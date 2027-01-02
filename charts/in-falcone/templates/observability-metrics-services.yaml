@@ -24,3 +24,21 @@ spec:
       protocol: TCP
 {{- end }}
 {{- end }}
+
+{{- if and (dig "enabled" false ($observability.workflowMetrics | default dict)) (not (get $serviceAccount "automountToken" | default false)) }}
+{{- range $w := (include "in-falcone.workflowMetricsWorkloads" . | fromJsonArray) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "in-falcone.workflowMetricsServiceName" (dict "root" $ "job" $w.job) }}
+  labels:
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    in-falcone.io/metrics: {{ $w.job }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {{ $w.selector | toJson }}
+  ports: [{name: metrics, port: {{ $w.port }}, targetPort: metrics, protocol: TCP}]
+{{- end }}
+{{- end }}

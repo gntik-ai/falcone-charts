@@ -83,3 +83,60 @@
         first_check: Check engine and Functions pool reachability; the last-request gauge may be stale.
         {{- end }}
 {{- end -}}
+
+{{- define "in-falcone.workflowMetricsRules" -}}
+{{- if (dig "enabled" false (.Values.observability.workflowMetrics | default dict)) -}}
+{{- $w := .Values.observability.workflowMetrics | default dict -}}
+- name: falcone-workflows
+  rules:
+    - alert: FalconeWorkflowStepsWaiting
+      expr: 'max(falcone_workflow_ready_task_queue_age_seconds) > {{ dig "queueAgeSeconds" 120 $w }}'
+      for: {{ dig "queueFor" "10m" $w }}
+      labels: {severity: warning}
+      annotations:
+        summary: Steps have waited too long for a worker
+        first_check: Check engine queue age, worker capacity and claims.
+    - alert: FalconeWorkflowTimersLate
+      expr: 'max(falcone_workflow_timer_lag_seconds) > {{ dig "timerLagSeconds" 60 $w }}'
+      for: {{ dig "timerFor" "10m" $w }}
+      labels: {severity: warning}
+      annotations:
+        summary: Workflow timers are late
+        first_check: Check engine scheduler and database health.
+    - alert: FalconeFlowWorkerNotClaiming
+      expr: '(min(falcone_flow_worker_last_claim_age_seconds and on(job, instance) (falcone_flow_worker_in_use < falcone_flow_worker_capacity)) > {{ dig "claimAgeSeconds" 300 $w }})'
+      for: {{ dig "workerFor" "0m" $w }}
+      labels: {severity: warning}
+      annotations:
+        summary: No available flow worker has asked for work
+        first_check: Check worker pods and capacity; workspace limits also age claims. Inspect claims_total error and refused results.
+    - alert: FalconeFlowWorkerNotClaiming
+      expr: 'absent(up{job="falcone-flow-worker"} == 1)'
+      for: {{ dig "workerMissingFor" "5m" $w }}
+      labels: {severity: warning}
+      annotations:
+        summary: No available flow worker has asked for work
+        first_check: Check worker pods and capacity; workspace limits also age claims. Inspect claims_total error and refused results.
+    - alert: FalconeWorkflowDatabaseUnavailable
+      expr: 'falcone_workflow_database_unavailable{process_role="engine"} == 1'
+      for: {{ dig "databaseFor" "3m" $w }}
+      labels: {severity: warning}
+      annotations:
+        summary: An engine pod cannot reach its database
+        first_check: Check the affected engine pod database connection and PostgreSQL health.
+    - alert: FalconeWorkflowLeaseExpiries
+      expr: 'sum(increase(falcone_workflow_lease_expiries_total[{{ dig "leaseWindow" "15m" $w }}])) > {{ dig "leaseExpiries" 10 $w }}'
+      for: 0m
+      labels: {severity: warning}
+      annotations:
+        summary: Workflow leases are expiring repeatedly
+        first_check: Check worker restarts, step execution and lease renewal.
+    - alert: FalconeWorkflowMetricsStale
+      expr: 'falcone_workflow_metrics_age_seconds > {{ dig "metricsAgeSeconds" 300 $w }}'
+      for: {{ dig "metricsFor" "0m" $w }}
+      labels: {severity: warning}
+      annotations:
+        summary: An engine pod reports old metrics
+        first_check: Check the affected engine pod snapshot reader and database; missing endpoints belong to the scrape alert.
+{{- end -}}
+{{- end -}}

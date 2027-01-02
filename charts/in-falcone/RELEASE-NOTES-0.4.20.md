@@ -1,5 +1,46 @@
 # in-falcone 0.4.20 (next unpublished release)
 
+## RC 2: engine and native flow worker monitoring (#234)
+
+A single `observability.workflowMetrics.enabled` switch (default false, staging
+true) adds engine `/metrics` on 9464 and native flow worker `/metrics` on 9465,
+with environment settings, restricted NetworkPolicy ingress, 30-second per-pod
+scrapes in DNS and pod discovery modes, and optional matching ServiceMonitors
+using internal headless metrics Services that publish NotReady pod addresses
+to preserve per-pod database and scrape alerts. Existing application Services and image
+digests are unchanged. Only the two existing staging monitoring installations
+may read the new ports; ordinary engine/worker traffic is preserved.
+
+The Workflows dashboard shows starts/answer time, waiting runs, running
+activities, ready-step age, late timers, step counts/results and duration p50/p95,
+retries and worker slots. Empty series stay No data. Six configurable alert names
+cover waiting steps, late timers, missing claims/workers, per-pod database
+failure, lease expiries and stale snapshots, with #225 email annotations.
+Missing workers have a separate configurable five-minute hold; claim age
+already measures the wait and needs no additional hold.
+Shared database snapshots use max across replicas; database health and snapshot
+age remain per pod. The monitoring check includes aggregate target and rule
+counts plus the new health metrics without flow or tenant identifiers.
+
+Sources: falcone-workflow `b6f6b1d5c8105a7274734784606083f099d9ad79` (#490)
+and falcone `ff0f5a84c19739a2dfc390cb74cd55625c2daeb2` (#2511), recorded in
+one tested metric catalogue. Gaps: neither contract supplies running-run counts,
+run duration or outbox metrics, so those panels are omitted. Claim age can also
+grow under workspace limits; the runbook points to error/refused claim counters.
+
+The staging worker already has metrics; the engine image follows separately.
+Keep the switch on: absent engine metrics do not fire database/stale alerts.
+`FalconeScrapeTargetDown` retains its existing five-minute hold for every job,
+including the engine; an older image can therefore trigger a scrape alert. After the metrics image rollout,
+full-sync staging, verify every target, run a flow to populate panels and exercise
+one alert. Engine and worker pods restart for the new settings. Roll back by
+switching off and full-syncing with pruning; pods restart, flow data is unchanged.
+See docs/runtime-observability.md for runbooks, thresholds and verification.
+
+Regression tests cover switch on/off, discovery, network peers, metric names and
+promtool 3.2.1 check/test on rendered enabled rules with firing/quiet, absent
+worker, one unhealthy engine copy and counter-reset cases. No chart version bump.
+
 ## RC 2: email alerts (#225)
 
 Staging enables optional, single-replica Alertmanager 0.28.1 under
@@ -30,10 +71,10 @@ restart; see docs/runtime-observability.md for exact steps, test and rollback.
 New rules detect vanished configured Functions pool targets. Gateway outages use
 the existing `FalconeScrapeTargetDown` rule, avoiding duplicate notifications. Existing rules for failed runs, scheduled-start delay, pool refusal
 counts, control-plane availability and last failed dependency requests are reused.
-Remaining metric gaps: no engine/flow-worker scrape or worker-liveness metric;
-last-request success may be stale; pool refusals do not establish continuous
-fullness for ten minutes or identify a pool; late waits inside runs are not
-measured. No metric is invented. A default-off harmless test alert exercises
+The engine/flow-worker scrape and ready-step/timer gaps are closed by #234
+when its switch is on. Remaining gaps: last-request success may be stale; pool
+refusals do not establish continuous fullness for ten minutes or identify a pool.
+No metric is invented. A default-off harmless test alert exercises
 firing and resolved email. Toggling it preserves the Alertmanager pod template
 and notification history; resolution arrives some minutes after sync (Prometheus
 alert expiry plus group_interval), provided Alertmanager has not restarted.

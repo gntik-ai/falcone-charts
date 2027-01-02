@@ -12,6 +12,9 @@ spec:
   policyTypes: [Ingress, Egress]
   {{- if eq $role "engine" }}
   ingress:
+    {{- if (dig "enabled" false ($.Values.observability.workflowMetrics | default dict)) }}
+    {{- include "in-falcone.workflowMetricsIngress" (dict "root" $ "port" 9464) | nindent 4 }}
+    {{- end }}
     - from:
         - podSelector:
             matchLabels:
