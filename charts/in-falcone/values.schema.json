@@ -343,7 +343,14 @@
           "properties": {
             "enabled": {"type": "boolean"},
             "builderImage": {"type": "string", "pattern": "^$|^[a-zA-Z0-9][a-zA-Z0-9./_-]*@sha256:[a-f0-9]{64}$"},
-            "testers": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1, "pattern": "^[^,\\s]+$"}},
+            "testers": {
+              "type": "array",
+              "uniqueItems": true,
+              "oneOf": [
+                {"items": {"type": "string", "minLength": 1, "pattern": "^[^,\\s*]+$"}},
+                {"minItems": 1, "maxItems": 1, "items": {"const": "*"}}
+              ]
+            },
             "maxConcurrent": {"type": "integer", "minimum": 1, "maximum": 2}
           },
           "if": {"properties": {"enabled": {"const": true}}},

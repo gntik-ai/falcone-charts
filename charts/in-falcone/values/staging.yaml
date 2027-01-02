@@ -12,9 +12,7 @@ global:
     enabled: true
     builderImage: ghcr.io/gntik-ai/falcone-function-builder@sha256:63c2ef2f9ee4f6efe2f3da5885b53372a513ab02c5aa5ee725b3230a8948cffa
     testers:
-      - superadmin
-      - falcone-tester
-      - falcone-developer
+      - "*"
     maxConcurrent: 2
   alphaFunctions:
     enabled: true
