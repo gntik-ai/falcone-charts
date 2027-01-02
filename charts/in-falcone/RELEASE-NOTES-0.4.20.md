@@ -1,5 +1,29 @@
 # in-falcone 0.4.20 (next unpublished release)
 
+## RC 2: private gateway counts (#222)
+
+Move APISIX Prometheus metrics to a dedicated internal ClusterIP Service on 9091,
+restricted to the installation's Prometheus and explicitly configured operator
+Prometheus peers by NetworkPolicy. Set
+`observability.serviceMonitors.gatewayMetricsAllowedFrom` to narrow namespace and
+pod label selectors for the operator reader; the default is empty. Both scrape
+readers use it. Staging configures the operator peer in namespace `observability`
+with pod labels `app.kubernetes.io/name=prometheus` and
+`app.kubernetes.io/managed-by=prometheus-operator`. These come from the repository's
+`promstack-kube-prometheus-prometheus` Service reference and the operator's
+`makeSelectorLabels`, not a live cluster query. Verify before sync with
+`kubectl -n observability get pods --show-labels`. The ServiceMonitor stays enabled.
+Requests reaching APISIX at `/apisix/prometheus/metrics` return
+404 on every host. The console Ingress bypasses APISIX; check its routing if the
+console host returns HTML. Preserve the writable configuration overlay, access-log
+hygiene, other gateway traffic and existing metric names and labels. Staging
+removes its apiMetrics public surface; legacy values still render.
+
+After merge, fully sync falcone-staging only. Prune the old apiMetrics Ingress and
+certificate if sync does not prune. Check both public hosts return 404, the gateway
+target is up in monitoring-check, and dashboard panels continue. Revert and sync
+to roll back; doing so exposes metrics publicly again.
+
 ## Signed-in table deletion route (#220)
 
 Route `2005-table-delete` sends `DELETE /v1/postgres/databases/{db}/schemas/{schema}/tables/{table}`

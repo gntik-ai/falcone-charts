@@ -1,3 +1,4 @@
+import { withPublicMetricsRoute, withPriorPrivateMetrics } from './apisix-private-metrics-snapshot.mjs'
 import assert from 'node:assert/strict'
 import { sha256 } from './blackbox.mjs'
 
@@ -8,7 +9,7 @@ const volume = { name: 'standalone-config', configMap: { name: 'falcone-apisix-s
 const mount = { name: 'standalone-config', mountPath: '/usr/local/apisix/conf/apisix.yaml', subPath: 'apisix.yaml' }
 
 export function withPriorApisixStandaloneDefault(objects) {
-  const prior = structuredClone(objects)
+  const prior = withPriorPrivateMetrics(objects)
   const configs = prior.filter((object) => object.kind === 'ConfigMap' && object.metadata.name === 'falcone-apisix-standalone')
   assert.equal(configs.length, 1, 'the reviewed standalone ConfigMap must exist exactly once')
   const config = configs[0]
@@ -28,7 +29,7 @@ export function withPriorApisixStandaloneDefault(objects) {
     },
     data: { 'apisix.yaml': config.data?.['apisix.yaml'] },
   })
-  assert.equal(sha256(config.data['apisix.yaml']), routeDigest, 'the complete standalone route payload must remain reviewed')
+  assert.equal(sha256(withPublicMetricsRoute(config.data['apisix.yaml'])), routeDigest, 'the complete standalone route payload must remain reviewed')
 
   const deployments = prior.filter((object) => object.kind === 'Deployment' && object.metadata.name === 'falcone-bbx-apisix')
   assert.equal(deployments.length, 1)

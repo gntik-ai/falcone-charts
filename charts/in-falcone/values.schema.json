@@ -1585,6 +1585,52 @@
               "type": ["object", "null"],
               "additionalProperties": false,
               "properties": {
+                "gatewayMetricsAllowedFrom": {
+                  "type": "array",
+                  "default": [],
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "namespaceSelector",
+                      "podSelector"
+                    ],
+                    "properties": {
+                      "namespaceSelector": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "matchLabels"
+                        ],
+                        "properties": {
+                          "matchLabels": {
+                            "type": "object",
+                            "minProperties": 1,
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "podSelector": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "matchLabels"
+                        ],
+                        "properties": {
+                          "matchLabels": {
+                            "type": "object",
+                            "minProperties": 1,
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "enabled": {
                   "type": "boolean"
                 }

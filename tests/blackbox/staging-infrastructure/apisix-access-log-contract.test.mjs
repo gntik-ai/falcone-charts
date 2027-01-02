@@ -69,7 +69,7 @@ function assertAccessLogContract(config) {
     'b9a90fecae64cacab5b6a0b4d4f14f1fef021ff40b4f9ee29b0b28247146e3f6',
     'the APISIX plugin list must remain unchanged',
   )
-  assert.deepEqual(config.plugin_attr, { prometheus: { enable_export_server: false } })
+  assert.deepEqual(config.plugin_attr, { prometheus: { enable_export_server: true, export_addr: { ip: '0.0.0.0', port: 9091 } } })
 }
 
 for (const [profile, args] of profiles) {

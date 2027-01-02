@@ -3615,6 +3615,8 @@ observability:
   # rules use. Rendered only where the operator's kind exists; needs automountToken: false.
   serviceMonitors:
     enabled: false
+    # Operator Prometheus peers: each must constrain both namespace and pod labels.
+    gatewayMetricsAllowedFrom: []
   networkPolicy:
     # Ingress only; scrape and DNS egress stay unrestricted. kindnet does not enforce this.
     enabled: true

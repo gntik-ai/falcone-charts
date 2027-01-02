@@ -45,6 +45,15 @@ observability:
   # The cluster's own Prometheus evaluates Falcone's alert rules, so it has to measure Falcone.
   serviceMonitors:
     enabled: true
+    # Repository Service identity and operator labels; verify on staging before sync.
+    gatewayMetricsAllowedFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: observability
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: prometheus
+            app.kubernetes.io/managed-by: prometheus-operator
   persistence:
     size: 10Gi
     storageClass: local-path

@@ -60,7 +60,7 @@ test('staging public surface renders only the real musematic hosts', () => {
   )
 })
 
-test('staging public API Ingress exposes the APISIX metrics route from issue 986', () => {
+test('staging public API Ingress omits the refused metrics path', () => {
   const { objects } = renderStaging()
   const publicIngress = ingressObjects(objects).find((ing) => (
     (ing?.spec?.rules ?? []).some((rule) => rule?.host === 'api.baas.musematic.ai')
@@ -79,9 +79,8 @@ test('staging public API Ingress exposes the APISIX metrics route from issue 986
     paths,
     [
       { path: '/control-plane', serviceSuffix: 'apisix', port: 'http' },
-      { path: '/apisix/prometheus/metrics', serviceSuffix: 'apisix', port: 'http' },
     ],
-    'public API host must route both the product API and the issue-986 metrics endpoint to APISIX',
+    'public API host routes the product API without publishing metrics',
   )
 })
 

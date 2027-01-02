@@ -132,7 +132,7 @@ test('snapshot subtraction rejects changes to each reviewed addition and preserv
   assertSuccess(result, 'snapshot render')
   const objects = yamlDocuments(result.stdout).filter((object) => object.kind !== 'Secret')
   const prior = withPriorApisixStandaloneDefault(objects)
-  assert.equal(objects.length - prior.length, 1)
+  assert.equal(objects.length - prior.length, 3)
   for (const mutate of [
     (copy) => { copy.find((o) => o.metadata.name === configName).metadata.labels.extra = 'unexpected' },
     (copy) => { copy.find((o) => o.metadata.name === configName).data.extra = 'unexpected' },

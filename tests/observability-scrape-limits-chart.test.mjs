@@ -54,7 +54,7 @@ test('headless metrics names stay distinct for long release names and follow com
       '--set-string', 'controlPlaneExecutor.podAnnotations.prometheus\\.io/port=9082',
     ], release)
     const services = objects.filter((object) => object.kind === 'Service'
-      && object.metadata.name.endsWith('-metrics'))
+      && object.metadata.name.endsWith('-metrics') && object.metadata.labels?.['in-falcone.io/metrics'] !== 'gateway')
     assert.equal(new Set(services.map((service) => service.metadata.name)).size, 2)
     for (const [name, component, port] of [
       ['falcone-control-plane', 'api', 9081], ['falcone-control-plane-executor', 'worker', 9082],
@@ -70,7 +70,7 @@ test('headless metrics names stay distinct for long release names and follow com
   }
   const { objects } = scrapeTopology([], `falcone-${'x'.repeat(40)}`)
   const names = objects.filter((object) => object.kind === 'Service'
-    && object.metadata.name.endsWith('-metrics')).map((object) => object.metadata.name)
+    && object.metadata.name.endsWith('-metrics') && object.metadata.labels?.['in-falcone.io/metrics'] !== 'gateway').map((object) => object.metadata.name)
   assert.equal(new Set(names).size, 2, 'truncation must not collapse control-plane and executor discovery')
 })
 

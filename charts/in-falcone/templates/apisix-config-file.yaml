@@ -7,13 +7,10 @@
   canonical content; an init container copies it into a writable emptyDir that
   is then mounted over the config.yaml path (see values/staging.yaml).
 
-  The metrics delta from the stock standalone config is
-  plugin_attr.prometheus.enable_export_server=false. APISIX 3.10 defaults that
-  to true, which makes the Prometheus plugin register NO public-api handler, so
-  the /apisix/prometheus/metrics route (1011-metrics in apisix.yaml) returns a
-  clean 404 and the Prometheus scrape target is permanently DOWN. Disabling the
-  dedicated export server lets the public-api plugin serve the metrics on the
-  gateway port that Falcone actually scrapes.
+  Metrics use the dedicated Prometheus export server on 9091 (#222). Keep the
+  writable overlay above: the standalone entrypoint still rewrites config.yaml.
+  The public gateway path explicitly refuses requests; scrapers must use the
+  metrics-only ClusterIP Service and its Prometheus-only NetworkPolicy.
 
   Access-log hygiene (falcone#1118): flow event streams retain ?apikey= until
   the u5 cutover. Replace the stock query-bearing request and upstream URI
@@ -130,5 +127,8 @@ data:
       - ext-plugin-post-resp
     plugin_attr:
       prometheus:
-        enable_export_server: false
+        enable_export_server: true
+        export_addr:
+          ip: 0.0.0.0
+          port: 9091
 {{- end }}

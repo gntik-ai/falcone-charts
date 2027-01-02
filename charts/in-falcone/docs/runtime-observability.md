@@ -1,4 +1,38 @@
-# RC 1 runtime observability
+# Runtime observability
+
+Gateway request counts are served at `/apisix/prometheus/metrics` on the internal
+`<release>-apisix-metrics` ClusterIP Service, TCP port 9091. Only this installation’s
+Prometheus pods in the release namespace and explicitly configured operator
+Prometheus peers may connect, enforced by NetworkPolicy
+on a policy-enforcing CNI. Both the bundled scrape job and the optional gateway
+ServiceMonitor use this port. When ServiceMonitors are enabled, configure
+`observability.serviceMonitors.gatewayMetricsAllowedFrom` with the operator
+Prometheus namespaceSelector and podSelector (both require nonempty matchLabels).
+The default empty list admits no external reader. Metric names, route labels, alerts and dashboards
+are unchanged. Requests reaching the gateway at the public metrics path return 404 for every
+hostname and never fall through to the gateway’s console catch-all. The chart’s
+console Ingress sends `/` directly to the web console, bypassing APISIX. If the
+console host check returns HTML, check its routing; neither response exposes counts.
+
+Staging permits both the bundled Prometheus and the cluster's operator Prometheus.
+`values/staging-cluster.yaml` configures one operator peer: namespace
+`observability`, with both `app.kubernetes.io/name=prometheus` and
+`app.kubernetes.io/managed-by=prometheus-operator` pod labels. The namespace comes
+from the `promstack-kube-prometheus-prometheus` Service reference in
+`charts/falcone-knative/bundle/stages/02-foundation.yaml`; the pod labels come from
+Prometheus operator's `makeSelectorLabels` in `pkg/prometheus/server/operator.go`.
+These identities were inferred from repository configuration and operator labels,
+not read from the live cluster. Before syncing, verify them with
+`kubectl -n observability get pods --show-labels`. The ServiceMonitor stays enabled;
+unrelated pods in that namespace and identically labelled pods elsewhere cannot
+read the counts.
+
+Staging no longer declares `apiMetrics` as a public surface. Older values that
+still declare it render successfully, but their public gateway path also returns
+404. After a full staging sync, prune the former apiMetrics Ingress and certificate
+if the sync does not prune them. Verify both public hosts return 404, the
+`falcone-apisix` target is up (monitoring-check “CHECK up”), and gateway panels
+continue displaying counts. Reverting and syncing makes counts public again.
 
 The bundled Prometheus configuration and the capability-gated PrometheusRule share
 `in-falcone.runtimeRules`, in group `falcone-runtime`. The group follows

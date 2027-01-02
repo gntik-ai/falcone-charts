@@ -32,7 +32,7 @@ const changes = [
   {
     file: 'the generated config.yaml',
     source: 'templates/apisix-config-file.yaml',
-    edit: (text) => text.replace('enable_export_server: false', 'enable_export_server: true'),
+    edit: (text) => text.replace('enable_export_server: true', 'enable_export_server: false'),
     configMap: 'falcone-apisix-config-file',
     key: 'config.yaml',
   },
